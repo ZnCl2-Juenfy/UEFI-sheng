@@ -147,14 +147,14 @@ jobs:
                   1,
               )
               dsc.write_text(dtxt)
-          # 4a. Complete sheng SMBIOS identity: real processor name (ASCII Qualcomm(R) Snapdragon(TM) 8 Gen 2), retail model/SKU, firmware vendor/version.
+          # 4a. Complete sheng SMBIOS identity: processor manufacturer/name, retail model/SKU, firmware vendor/version.
           dsc = pkg / "sheng.dsc"
           dtxt = dsc.read_text()
-          dtxt = dtxt.replace('PcdSmbiosSystemModel|"sheng"', 'PcdSmbiosSystemModel|"Xiaomi Pad 6S Pro 12.4"')
+          dtxt = dtxt.replace('PcdSmbiosSystemModel|"sheng"', 'PcdSmbiosSystemModel|"Pad 6S Pro 12.4"')
           dtxt = dtxt.replace('PcdSmbiosSystemRetailModel|"sheng"', 'PcdSmbiosSystemRetailModel|"Xiaomi Pad 6S Pro 12.4"')
           dtxt = dtxt.replace('PcdSmbiosSystemRetailSku|"sheng"', 'PcdSmbiosSystemRetailSku|"24018RPACC"')
           dtxt = dtxt.replace('PcdSmbiosSystemBoardModel|"sheng"', 'PcdSmbiosSystemBoardModel|"Xiaomi Pad 6S Pro 12.4"')
-          proc_model = "gSiliciumPkgTokenSpaceGuid.PcdSmbiosProcessorModel|{0x51,0x75,0x61,0x6C,0x63,0x6F,0x6D,0x6D,0x28,0x52,0x29,0x20,0x53,0x6E,0x61,0x70,0x64,0x72,0x61,0x67,0x6F,0x6E,0x28,0x54,0x4D,0x29,0x20,0x38,0x20,0x47,0x65,0x6E,0x20,0x32,0x00}"
+          proc_model = "gSiliciumPkgTokenSpaceGuid.PcdSmbiosProcessorModel|{0x53,0x6E,0x61,0x70,0x64,0x72,0x61,0x67,0x6F,0x6E,0x28,0x54,0x4D,0x29,0x20,0x38,0x20,0x47,0x65,0x6E,0x20,0x32,0x00}"
           proc_part = "gSiliciumPkgTokenSpaceGuid.PcdSmbiosProcessorPartNumber|{0x53,0x4D,0x38,0x35,0x35,0x30,0x00}"
           fw_vendor = 'gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor|L"SharkyWoA"'
           fw_version = 'gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString|L"UEFI-sheng"'
@@ -182,13 +182,15 @@ jobs:
               sd = sd.replace(o4, o4 + '  mSmBiosType4.Strings[3] = "sheng-cpu";\n  mSmBiosType4.Strings[4] = "sheng";\n  mSmBiosType4.Strings[6] = "SM8550";\n', 1)
               o17 = "  mSmBiosType17.Table.VolatileSize = MemorySize;\n"
               assert o17 in sd, "SmBiosTable.c: Type17 strings anchor missing"
-              sd = sd.replace(o17, o17 + '  mSmBiosType17.Strings[0] = "Onboard Memory";\n  mSmBiosType17.Strings[1] = "Onboard";\n  mSmBiosType17.Strings[3] = "sheng-ram";\n  mSmBiosType17.Strings[4] = "sheng";\n  mSmBiosType17.Strings[5] = "LPDDR5X";\n  mSmBiosType17.Strings[6] = "1.0";\n  mSmBiosType17.Table.TotalWidth = 64;\n  mSmBiosType17.Table.DataWidth = 64;\n  mSmBiosType17.Table.FormFactor = MemoryFormFactorRowOfChips;\n', 1)
+              sd = sd.replace(o17, o17 + '  mSmBiosType17.Strings[0] = "Onboard Memory";\n  mSmBiosType17.Strings[1] = "Onboard";\n  mSmBiosType17.Strings[3] = "sheng-ram";\n  mSmBiosType17.Strings[4] = "sheng";\n  mSmBiosType17.Strings[5] = "LPDDR5X";\n  mSmBiosType17.Strings[6] = "1.0";\n  mSmBiosType17.Table.TotalWidth = 64;\n  mSmBiosType17.Table.DataWidth = 64;\n  mSmBiosType17.Table.FormFactor = MemoryFormFactorRowOfChips;\n  mSmBiosType17.Table.MemoryType = MemoryTypeLpddr5;\n  mSmBiosType17.Table.Speed = 8533;\n  mSmBiosType17.Table.ConfiguredMemoryClockSpeed = 8533;\n', 1)
               smbios_dxe.write_text(sd)
           qcom_smbios = Path("uefi-src/Silicon/Qualcomm/QcomPkg/Library/SmBiosTableLib/SmBiosTable.c")
           qd = qcom_smbios.read_text().replace("\r\n", "\n")
-          if 'Type4->Strings[0] = "sheng";' not in qd:
+          if 'Type4->Strings[1] = "Qualcomm(R)";' not in qd:
               assert 'Type4->Strings[0] = "Qualcomm";' in qd, "QcomPkg SmBiosTable.c: socket anchor missing"
+              assert 'Type4->Strings[1] = "Qualcomm";' in qd, "QcomPkg SmBiosTable.c: manufacturer anchor missing"
               qd = qd.replace('Type4->Strings[0] = "Qualcomm";', 'Type4->Strings[0] = "sheng";', 1)
+              qd = qd.replace('Type4->Strings[1] = "Qualcomm";', 'Type4->Strings[1] = "Qualcomm(R)";', 1)
               qcom_smbios.write_text(qd)
 
           # 4c. Report a tablet chassis and non-ECC soldered memory.
