@@ -170,7 +170,7 @@ jobs:
           if "SHENG_SMBIOS_IDENTITY" not in sd:
               o1 = "  mSmBiosType1.Strings[4] = (CHAR8 *)FixedPcdGetPtr (PcdSmbiosSystemRetailSku);\n"
               assert o1 in sd, "SmBiosTable.c: Type1 strings anchor missing"
-              sd = sd.replace(o1, o1 + '  mSmBiosType1.Strings[3] = "sheng";\n  mSmBiosType1.Strings[5] = "Xiaomi Pad"; /* SHENG_SMBIOS_IDENTITY */\n', 1)
+              sd = sd.replace(o1, o1 + '  mSmBiosType1.Strings[3] = "sheng"; /* SHENG_SMBIOS_IDENTITY */\n', 1)
               o2 = "  mSmBiosType2.Strings[1] = (CHAR8 *)FixedPcdGetPtr (PcdSmbiosSystemBoardModel);\n"
               assert o2 in sd, "SmBiosTable.c: Type2 strings anchor missing"
               sd = sd.replace(o2, o2 + '  mSmBiosType2.Strings[2] = "1.0";\n  mSmBiosType2.Strings[3] = "sheng-board";\n  mSmBiosType2.Strings[4] = "sheng";\n  mSmBiosType2.Strings[5] = "Mainboard";\n', 1)
