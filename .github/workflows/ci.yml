@@ -147,7 +147,7 @@ jobs:
                   1,
               )
               dsc.write_text(dtxt)
-          # 4a. Complete sheng SMBIOS identity: real processor name (UTF-8 bytes for ®/™) + retail model/SKU for Windows.
+          # 4a. Complete sheng SMBIOS identity: real processor name (UTF-8 bytes for ®/™), retail model/SKU, firmware vendor/version.
           dsc = pkg / "sheng.dsc"
           dtxt = dsc.read_text()
           dtxt = dtxt.replace('PcdSmbiosSystemModel|"sheng"', 'PcdSmbiosSystemModel|"Xiaomi Pad 6S Pro 12.4"')
@@ -156,9 +156,37 @@ jobs:
           dtxt = dtxt.replace('PcdSmbiosSystemBoardModel|"sheng"', 'PcdSmbiosSystemBoardModel|"Xiaomi Pad 6S Pro 12.4"')
           proc_model = "gSiliciumPkgTokenSpaceGuid.PcdSmbiosProcessorModel|{0x51,0x75,0x61,0x6C,0x63,0x6F,0x6D,0x6D,0xC2,0xAE,0x20,0x53,0x6E,0x61,0x70,0x64,0x72,0x61,0x67,0x6F,0x6E,0xE2,0x84,0xA2,0x20,0x38,0x20,0x47,0x65,0x6E,0x20,0x32,0x00}"
           proc_part = "gSiliciumPkgTokenSpaceGuid.PcdSmbiosProcessorPartNumber|{0x53,0x4D,0x38,0x35,0x35,0x30,0x00}"
+          fw_vendor = 'gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor|L"SharkyWoA"'
+          fw_version = 'gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString|L"UEFI-sheng"'
           if "PcdSmbiosProcessorModel|" not in dtxt:
               dtxt = dtxt.replace('PcdSmbiosSystemManufacturer|"Xiaomi"', 'PcdSmbiosSystemManufacturer|"Xiaomi"\n  ' + proc_model + '\n  ' + proc_part, 1)
+          if "PcdFirmwareVendor|" not in dtxt:
+              dtxt = dtxt.replace('PcdSmbiosSystemManufacturer|"Xiaomi"', 'PcdSmbiosSystemManufacturer|"Xiaomi"\n  ' + fw_vendor + '\n  ' + fw_version, 1)
           dsc.write_text(dtxt)
+
+          # 4b. Fill remaining SMBIOS strings (family/version/serial placeholders/socket info) in SmBiosTableDxe + QcomPkg.
+          smbios_dxe = Path("uefi-src/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTable.c")
+          sd = smbios_dxe.read_text().replace("\r\n", "\n")
+          if "SHENG_SMBIOS_IDENTITY" not in sd:
+              o1 = "  mSmBiosType1.Strings[4] = (CHAR8 *)FixedPcdGetPtr (PcdSmbiosSystemRetailSku);\n"
+              assert o1 in sd, "SmBiosTable.c: Type1 strings anchor missing"
+              sd = sd.replace(o1, o1 + '  mSmBiosType1.Strings[3] = "sheng";\n  mSmBiosType1.Strings[5] = "Xiaomi Pad"; /* SHENG_SMBIOS_IDENTITY */\n', 1)
+              o2 = "  mSmBiosType2.Strings[1] = (CHAR8 *)FixedPcdGetPtr (PcdSmbiosSystemBoardModel);\n"
+              assert o2 in sd, "SmBiosTable.c: Type2 strings anchor missing"
+              sd = sd.replace(o2, o2 + '  mSmBiosType2.Strings[2] = "1.0";\n  mSmBiosType2.Strings[3] = "sheng-board";\n  mSmBiosType2.Strings[4] = "sheng";\n  mSmBiosType2.Strings[5] = "Mainboard";\n', 1)
+              o3 = "  mSmBiosType3.Strings[0] = (CHAR8 *)FixedPcdGetPtr (PcdSmbiosSystemManufacturer);\n"
+              assert o3 in sd, "SmBiosTable.c: Type3 strings anchor missing"
+              sd = sd.replace(o3, o3 + '  mSmBiosType3.Strings[1] = "1.0";\n  mSmBiosType3.Strings[2] = "sheng-chassis";\n  mSmBiosType3.Strings[3] = "sheng";\n', 1)
+              o4 = "  mSmBiosType4.Strings[5] = (CHAR8 *)FixedPcdGetPtr (PcdSmbiosProcessorPartNumber);\n"
+              assert o4 in sd, "SmBiosTable.c: Type4 strings anchor missing"
+              sd = sd.replace(o4, o4 + '  mSmBiosType4.Strings[3] = "sheng-cpu";\n  mSmBiosType4.Strings[4] = "sheng";\n  mSmBiosType4.Strings[6] = "SM8550";\n', 1)
+              smbios_dxe.write_text(sd)
+          qcom_smbios = Path("uefi-src/Silicon/Qualcomm/QcomPkg/Library/SmBiosTableLib/SmBiosTable.c")
+          qd = qcom_smbios.read_text().replace("\r\n", "\n")
+          if 'Type4->Strings[0] = "sheng";' not in qd:
+              assert 'Type4->Strings[0] = "Qualcomm";' in qd, "QcomPkg SmBiosTable.c: socket anchor missing"
+              qd = qd.replace('Type4->Strings[0] = "Qualcomm";', 'Type4->Strings[0] = "sheng";', 1)
+              qcom_smbios.write_text(qd)
 
           # 5. Map SM8550 UFSHCI MMIO + GCC + PCIe0 PARF/PHY + PCIe0 ECAM/MEM and carve out RSRV3 + cap unvalidated 5th GiB in MemoryMapLib.c!
           mml = pkg / "Library/MemoryMapLib/MemoryMapLib.c"
