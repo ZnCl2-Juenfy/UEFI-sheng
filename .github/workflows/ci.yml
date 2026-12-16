@@ -153,7 +153,7 @@ jobs:
           dtxt = dtxt.replace('PcdSmbiosSystemModel|"sheng"', 'PcdSmbiosSystemModel|"Pad 6S Pro 12.4"')
           dtxt = dtxt.replace('PcdSmbiosSystemRetailModel|"sheng"', 'PcdSmbiosSystemRetailModel|"Xiaomi Pad 6S Pro 12.4"')
           dtxt = dtxt.replace('PcdSmbiosSystemRetailSku|"sheng"', 'PcdSmbiosSystemRetailSku|"24018RPACC"')
-          dtxt = dtxt.replace('PcdSmbiosSystemBoardModel|"sheng"', 'PcdSmbiosSystemBoardModel|"Xiaomi Pad 6S Pro 12.4"')
+          dtxt = dtxt.replace('PcdSmbiosSystemBoardModel|"sheng"', 'PcdSmbiosSystemBoardModel|"Pad 6S Pro"')
           proc_model = "gSiliciumPkgTokenSpaceGuid.PcdSmbiosProcessorModel|{0x53,0x6E,0x61,0x70,0x64,0x72,0x61,0x67,0x6F,0x6E,0x28,0x54,0x4D,0x29,0x20,0x38,0x20,0x47,0x65,0x6E,0x20,0x32,0x00}"
           proc_part = "gSiliciumPkgTokenSpaceGuid.PcdSmbiosProcessorPartNumber|{0x53,0x4D,0x38,0x35,0x35,0x30,0x00}"
           fw_vendor = 'gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor|L"SharkyWoA"'
