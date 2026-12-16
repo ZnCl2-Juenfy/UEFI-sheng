@@ -164,7 +164,7 @@ jobs:
               dtxt = dtxt.replace('PcdSmbiosSystemManufacturer|"Xiaomi"', 'PcdSmbiosSystemManufacturer|"Xiaomi"\n  ' + fw_vendor + '\n  ' + fw_version, 1)
           dsc.write_text(dtxt)
 
-          # 4b. Fill remaining SMBIOS strings (family/version/serial placeholders/socket info) in SmBiosTableDxe + QcomPkg.
+          # 4b. Fill remaining SMBIOS strings (family/version/serial placeholders/socket info) and memory/chassis details in SmBiosTableDxe + QcomPkg.
           smbios_dxe = Path("uefi-src/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTable.c")
           sd = smbios_dxe.read_text().replace("\r\n", "\n")
           if "SHENG_SMBIOS_IDENTITY" not in sd:
@@ -180,6 +180,9 @@ jobs:
               o4 = "  mSmBiosType4.Strings[5] = (CHAR8 *)FixedPcdGetPtr (PcdSmbiosProcessorPartNumber);\n"
               assert o4 in sd, "SmBiosTable.c: Type4 strings anchor missing"
               sd = sd.replace(o4, o4 + '  mSmBiosType4.Strings[3] = "sheng-cpu";\n  mSmBiosType4.Strings[4] = "sheng";\n  mSmBiosType4.Strings[6] = "SM8550";\n', 1)
+              o17 = "  mSmBiosType17.Table.VolatileSize = MemorySize;\n"
+              assert o17 in sd, "SmBiosTable.c: Type17 strings anchor missing"
+              sd = sd.replace(o17, o17 + '  mSmBiosType17.Strings[0] = "Onboard Memory";\n  mSmBiosType17.Strings[1] = "Onboard";\n  mSmBiosType17.Strings[3] = "sheng-ram";\n  mSmBiosType17.Strings[4] = "sheng";\n  mSmBiosType17.Strings[5] = "LPDDR5X";\n  mSmBiosType17.Strings[6] = "1.0";\n  mSmBiosType17.Table.TotalWidth = 64;\n  mSmBiosType17.Table.DataWidth = 64;\n  mSmBiosType17.Table.FormFactor = MemoryFormFactorRowOfChips;\n', 1)
               smbios_dxe.write_text(sd)
           qcom_smbios = Path("uefi-src/Silicon/Qualcomm/QcomPkg/Library/SmBiosTableLib/SmBiosTable.c")
           qd = qcom_smbios.read_text().replace("\r\n", "\n")
@@ -187,6 +190,18 @@ jobs:
               assert 'Type4->Strings[0] = "Qualcomm";' in qd, "QcomPkg SmBiosTable.c: socket anchor missing"
               qd = qd.replace('Type4->Strings[0] = "Qualcomm";', 'Type4->Strings[0] = "sheng";', 1)
               qcom_smbios.write_text(qd)
+
+          # 4c. Report a tablet chassis and non-ECC soldered memory.
+          tdef = Path("uefi-src/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/TableDefinitions.h")
+          td = tdef.read_text().replace("\r\n", "\n")
+          if "SHENG_SMBIOS_CHASSIS_TABLET" not in td:
+              och = "    .Type   = MiscChassisTypeUnknown,\n    .Height = ChassisHeightUnspecified,\n"
+              assert och in td, "TableDefinitions.h: chassis anchor missing"
+              td = td.replace(och, "    .Type   = (MISC_CHASSIS_TYPE)0x1E, /* SHENG_SMBIOS_CHASSIS_TABLET */\n    .Height = ChassisHeightUnspecified,\n", 1)
+              tdef.write_text(td)
+          if "MemoryErrorCorrection = MemoryErrorCorrectionUnknown" in td:
+              td = td.replace("MemoryErrorCorrection = MemoryErrorCorrectionUnknown", "MemoryErrorCorrection = MemoryErrorCorrectionNone", 1)
+              tdef.write_text(td)
 
           # 5. Map SM8550 UFSHCI MMIO + GCC + PCIe0 PARF/PHY + PCIe0 ECAM/MEM and carve out RSRV3 + cap unvalidated 5th GiB in MemoryMapLib.c!
           mml = pkg / "Library/MemoryMapLib/MemoryMapLib.c"
