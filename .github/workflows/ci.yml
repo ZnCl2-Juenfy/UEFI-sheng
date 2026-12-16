@@ -147,6 +147,19 @@ jobs:
                   1,
               )
               dsc.write_text(dtxt)
+          # 4a. Complete sheng SMBIOS identity: real processor name (UTF-8 bytes for ®/™) + retail model/SKU for Windows.
+          dsc = pkg / "sheng.dsc"
+          dtxt = dsc.read_text()
+          dtxt = dtxt.replace('PcdSmbiosSystemModel|"sheng"', 'PcdSmbiosSystemModel|"Xiaomi Pad 6S Pro 12.4"')
+          dtxt = dtxt.replace('PcdSmbiosSystemRetailModel|"sheng"', 'PcdSmbiosSystemRetailModel|"Xiaomi Pad 6S Pro 12.4"')
+          dtxt = dtxt.replace('PcdSmbiosSystemRetailSku|"sheng"', 'PcdSmbiosSystemRetailSku|"24018RPACC"')
+          dtxt = dtxt.replace('PcdSmbiosSystemBoardModel|"sheng"', 'PcdSmbiosSystemBoardModel|"Xiaomi Pad 6S Pro 12.4"')
+          proc_model = "gSiliciumPkgTokenSpaceGuid.PcdSmbiosProcessorModel|{0x51,0x75,0x61,0x6C,0x63,0x6F,0x6D,0x6D,0xC2,0xAE,0x20,0x53,0x6E,0x61,0x70,0x64,0x72,0x61,0x67,0x6F,0x6E,0xE2,0x84,0xA2,0x20,0x38,0x20,0x47,0x65,0x6E,0x20,0x32,0x00}"
+          proc_part = "gSiliciumPkgTokenSpaceGuid.PcdSmbiosProcessorPartNumber|{0x53,0x4D,0x38,0x35,0x35,0x30,0x00}"
+          if "PcdSmbiosProcessorModel|" not in dtxt:
+              dtxt = dtxt.replace('PcdSmbiosSystemManufacturer|"Xiaomi"', 'PcdSmbiosSystemManufacturer|"Xiaomi"\n  ' + proc_model + '\n  ' + proc_part, 1)
+          dsc.write_text(dtxt)
+
           # 5. Map SM8550 UFSHCI MMIO + GCC + PCIe0 PARF/PHY + PCIe0 ECAM/MEM and carve out RSRV3 + cap unvalidated 5th GiB in MemoryMapLib.c!
           mml = pkg / "Library/MemoryMapLib/MemoryMapLib.c"
           mtxt = mml.read_text()
