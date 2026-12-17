@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Generate the Windows-only autonomous CPPC v3 SSDT for the 12 GiB trial."""
+from pathlib import Path
+import struct
+import subprocess
+import sys
+from sheng_pptt import ROOT, fdt_nodes
+
+# Relocation cookies only. The boot manager allocates the backing NVS page.
+COOKIE = 0x53484E4700000000
+NULL = 'ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) }'
+
+
+def domains(nodes):
+    for domain, (first, count, low, high) in enumerate([
+            (0, 3, 3072, 20160), (3, 4, 4992, 28032), (7, 1, 5952, 31872)]):
+        name = f'/opp-table-cpu{first}'
+        table = nodes[name]
+        assert 'opp-shared' in table
+        hz = sorted(int.from_bytes(n['opp-hz'], 'big') for p, n in nodes.items()
+                    if p.startswith(name + '/opp-'))
+        assert (hz[0], hz[-1]) == (low * 100000, high * 100000)
+        for i in range(count):
+            uid = first + i
+            cpu = nodes[f'/cpus/cpu@{uid * 256:x}']
+            assert cpu['operating-points-v2'] == table['phandle']
+            assert struct.unpack('>II', cpu['qcom,freq-domain'])[1] == domain
+            yield uid, domain, count, rf'\_SB.SYSM.CLS{domain}.CPU{i}', low, high
+
+
+def source(nodes):
+    body = ['DefinitionBlock ("", "SSDT", 2, "XIAOMI", "SHNGCPPC", 1)', '{']
+    for uid, domain, count, path, low, high in domains(nodes):
+        def slot(index):
+            address = COOKIE + 8 * uid + 4 * index
+            return f'ResourceTemplate () {{ Register (SystemMemory, 32, 0, 0x{address:X}, 3) }}'
+        # Units of 100 kHz preserve 19.2 MHz AMU reference precision. With
+        # autonomous selection fixed on, Desired is unused. No EPSS mapping.
+        fields = [23, 3, high, high, low, low, NULL, slot(0), NULL, NULL, NULL, NULL,
+                  0, 'ResourceTemplate () { Register (FFixedHW, 64, 0, 1, 4) }',
+                  'ResourceTemplate () { Register (FFixedHW, 64, 0, 0, 4) }',
+                  slot(1), NULL, 1, NULL, NULL, 192, (low + 5)//10, (high + 5)//10]
+        assert len(fields) == 23
+        body += [f'  External ({path}, DeviceObj)', f'  Scope ({path})', '  {',
+                 f'    Name (_PSD, Package () {{ Package () {{ 5, 0, {domain}, 0xFE, {count} }} }})',
+                 '    Name (_CPC, Package (23) {', '      ' + ',\n      '.join(map(str, fields)),
+                 '    })', '  }']
+    return '\n'.join(body + ['}', ''])
+
+
+def header(aml):
+    assert aml[:4] == b'SSDT' and aml[16:24] == b'SHNGCPPC' and sum(aml) % 256 == 0
+    assert len(aml) == int.from_bytes(aml[4:8], 'little') and len(aml) < 65536
+    assert aml.count(b'_CPC') == aml.count(b'_PSD') == 8
+    for counter in (0, 1):
+        assert aml.count(struct.pack('<BBBBQ', 0x7f, 64, 0, 4, counter)) == 8
+    offsets = []
+    for i in range(16):
+        cookie = struct.pack('<Q', COOKIE + i * 4)
+        assert aml.count(cookie) == 1
+        pos = aml.index(cookie)
+        assert aml[pos-4:pos] == bytes([0, 32, 0, 3])
+        offsets.append(pos)
+    for base in (0x90000000, 0x310000000):
+        test = bytearray(aml)
+        for i, pos in enumerate(offsets):
+            struct.pack_into('<Q', test, pos, base + 4*i)
+        test[9] = (test[9] - sum(test)) % 256
+        assert sum(test) % 256 == 0 and test.count(struct.pack('<I', COOKIE >> 32)) == 0
+    rows = [', '.join(f'0x{x:02x}' for x in aml[i:i+16]) for i in range(0, len(aml), 16)]
+    return ('STATIC CONST UINT8 mShengCppcAml[] = {\n  ' + ',\n  '.join(rows) + '\n};\n'
+            'STATIC CONST UINT16 mShengCppcOffsets[] = { ' + ', '.join(map(str, offsets)) + ' };\n')
+
+
+if __name__ == '__main__':
+    out = Path(sys.argv[1])
+    asl = out / 'ShengCppc.asl'
+    asl.write_text(source(fdt_nodes((ROOT / 'Resources/sheng.dtb').read_bytes())))
+    subprocess.run(['iasl', '-p', str(asl.with_suffix('')), str(asl)], check=True)
+    (out / 'ShengCppcAml.h').write_text(header(asl.with_suffix('.aml').read_bytes()))

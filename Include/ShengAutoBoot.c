@@ -20,6 +20,10 @@
 #include "SharkyBootConfig.h"
 #include "SharkySlotCore.h"
 
+#if defined(SHENG_CPPC_TEST)
+#include "ShengCppc.h"
+#endif
+
 #if defined(SHENG_PRIME_HANDOFF_TEST)
 #include <Library/IoLib.h>
 #include "ShengPrimeHandoff.h"
@@ -1784,6 +1788,14 @@ ShengTryBootFromAllFs (VOID)
     {
       EFI_STATUS BcbSt = ShengWriteMiscBcb ("bootonce-bootloader");
       DEBUG ((DEBUG_ERROR, "[WIN] Test build: wrote misc BCB 'bootonce-bootloader' -> %r\n", BcbSt));
+    }
+#endif
+#if defined(SHENG_CPPC_TEST)
+    CONST CHAR8 *CppcPath = Chosen->EfiPathAscii;
+    if (*CppcPath == '\\') { ++CppcPath; }
+    if (SharkyStrCaseEq (CppcPath, "EFI\\Microsoft\\Boot\\bootmgfw.efi")) {
+      EFI_STATUS CppcStatus = ShengInstallCppc ();
+      DEBUG ((DEBUG_ERROR, "[WIN] CPPC SSDT: %r\n", CppcStatus));
     }
 #endif
     ShengFlushLogs (Root, Chosen->FsIndex, Chosen->EfiPath, UfsCount, BlkCount);
