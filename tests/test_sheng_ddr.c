@@ -24,6 +24,23 @@ typedef struct {
     UINT32 ExtendedSpeed, ExtendedConfiguredMemorySpeed;
 } SMBIOS_TABLE_TYPE17;
 static struct { CHAR8 *Strings[4]; } mSmBiosType17;
+#pragma pack(push, 1)
+typedef struct { UINT8 Type, Length; UINT16 Handle; } EFI_SMBIOS_TABLE_HEADER;
+typedef struct {
+    EFI_SMBIOS_TABLE_HEADER Hdr;
+    UINT8 ChannelType, MaximumChannelLoad, MemoryDeviceCount;
+    struct { UINT8 DeviceLoad; UINT16 DeviceHandle; } MemoryDevice[1];
+} SMBIOS_TABLE_TYPE37;
+#pragma pack(pop)
+enum { SMBIOS_TYPE_MEMORY_CHANNEL=37, MemoryChannelTypeOther=1 };
+static int channels;
+static void RegisterTable(EFI_SMBIOS_TABLE_HEADER *hdr, char **strings, UINT16 *handle) {
+    SMBIOS_TABLE_TYPE37 *c=(SMBIOS_TABLE_TYPE37 *)hdr;
+    assert(!strings && !handle && hdr->Type==37 && hdr->Length==10);
+    assert(c->ChannelType==1 && c->MaximumChannelLoad==1 && c->MemoryDeviceCount==1);
+    assert(c->MemoryDevice[0].DeviceLoad==1 && c->MemoryDevice[0].DeviceHandle==0x1234);
+    channels++;
+}
 #include "ShengDdrSmbios.h"
 _Static_assert(sizeof(SHENG_DDR_INFO)==24, "HOB data must be aligned");
 
@@ -69,6 +86,12 @@ static void check_taskmgr_plan(int cached) {
     SHENG_DDR_INFO info=ShengReadDdr(smem);
     SMBIOS_TABLE_TYPE17 ram={0};
     ShengApplyDdrSnapshot(&ram,&info);
+    channels=0;
+    ShengRegisterChannels(0xfffe);
+    ShengRegisterChannels(0xffff);
+    assert(channels==0);
+    ShengRegisterChannels(0x1234);
+    assert(channels==4);
     assert(ram.Speed==8448 && ram.ConfiguredMemoryClockSpeed==8448 && ram.Manufacturer==3);
     assert(!strcmp(mShengDdrRate,"DDR: Type 17 plan estimate 8448 MT/s"));
     ram=(SMBIOS_TABLE_TYPE17){.Speed=6400};
@@ -93,6 +116,9 @@ static void check_taskmgr_plan(int cached) {
             case 9: bad.Zero=0;break;
         }
         ShengApplyDdrSnapshot(&ram,&bad);
+        channels=0;
+        ShengRegisterChannels(0x1234);
+        assert(channels==(i<3 ? 0 : 4));
         assert(!ram.Speed && !ram.ConfiguredMemoryClockSpeed);
     }
 }

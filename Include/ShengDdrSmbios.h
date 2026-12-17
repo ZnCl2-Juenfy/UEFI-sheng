@@ -5,6 +5,27 @@
 #endif
 #include "ShengDdr.h"
 
+STATIC UINT8 mShengChannelCount;
+
+// Type 37 describes connections. All four channels connect to the single
+// soldered package, each with one load. Do not multiply the Type 17 capacity.
+STATIC VOID
+ShengRegisterChannels (UINT16 DeviceHandle)
+{
+  if (DeviceHandle >= 0xfffe || mShengChannelCount != 4) { return; }
+  for (UINT8 Index = 0; Index < mShengChannelCount; ++Index) {
+    SMBIOS_TABLE_TYPE37 Channel = {0};
+    Channel.Hdr.Type = SMBIOS_TYPE_MEMORY_CHANNEL;
+    Channel.Hdr.Length = sizeof (Channel);
+    Channel.ChannelType = MemoryChannelTypeOther;
+    Channel.MaximumChannelLoad = 1;
+    Channel.MemoryDeviceCount = 1;
+    Channel.MemoryDevice[0].DeviceLoad = 1;
+    Channel.MemoryDevice[0].DeviceHandle = DeviceHandle;
+    RegisterTable ((EFI_SMBIOS_TABLE_HEADER *)&Channel, NULL, NULL);
+  }
+}
+
 STATIC CHAR8 mShengDdrSource[64] = "DDR: no SEC handoff";
 STATIC CHAR8 mShengDdrVendor[64] = "DDR: no identity data";
 STATIC CHAR8 mShengDdrPlan[64] = "DDR: frequency plan unavailable";
@@ -37,6 +58,7 @@ ShengTryDdrRate (SMBIOS_TABLE_TYPE17 *Ram, CONST SHENG_DDR_INFO *Info)
 STATIC VOID
 ShengApplyDdrSnapshot (SMBIOS_TABLE_TYPE17 *Ram, CONST SHENG_DDR_INFO *Info)
 {
+  mShengChannelCount = 0;
   if (Info->Bytes == 0) {
     AsciiSPrint (mShengDdrSource, sizeof (mShengDdrSource), "DDR: SMEM 603 not found or empty");
     return;
@@ -49,6 +71,9 @@ ShengApplyDdrSnapshot (SMBIOS_TABLE_TYPE17 *Ram, CONST SHENG_DDR_INFO *Info)
   AsciiSPrint (mShengDdrSource, sizeof (mShengDdrSource),
                "DDR: SMEM 603 v7 MR5=0x%02x type=%u ch=%u count=%u",
                (UINT32)Info->Mr5, (UINT32)Info->Type, (UINT32)Info->Channels, (UINT32)Info->Count);
+  if ((Info->Type == 8 || Info->Type == 9) && Info->Channels == 4) {
+    mShengChannelCount = Info->Channels;
+  }
   ShengTryDdrRate (Ram, Info);
   AsciiSPrint (mShengDdrPlan, sizeof (mShengDdrPlan),
                "DDR: plan kHz max=%u used=%u zero=%u bad=%u", Info->MaxPlanKHz,

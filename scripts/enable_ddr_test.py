@@ -62,6 +62,12 @@ STATIC_ASSERT (OFFSET_OF (ddr_details_entry, num_channels) == SHENG_DDR_CH_OFFSE
   // Pass on what the previous stage handed over'''),
 ])
 patch(inf, [('[LibraryClasses]\n', '[LibraryClasses]\n  HobLib\n')])
-patch(dxe, [('#include "ShengHardwareInfo.h"', '''#define SHENG_DDR_TEST 1
+patch(dxe, [
+    ('STATIC EFI_SMBIOS_PROTOCOL *mSmBiosProtocol = NULL;',
+     'STATIC EFI_SMBIOS_HANDLE mShengRamHandle = SMBIOS_HANDLE_PI_RESERVED;\n'
+     'STATIC EFI_SMBIOS_PROTOCOL *mSmBiosProtocol = NULL;'),
+    ('mSmBiosType17.Strings, NULL);', 'mSmBiosType17.Strings, &mShengRamHandle);'),
+    ('  RegisterSmBiosTables ();', '  RegisterSmBiosTables ();\n  ShengRegisterChannels (mShengRamHandle);'),
+    ('#include "ShengHardwareInfo.h"', '''#define SHENG_DDR_TEST 1
 #include "ShengDdrSmbios.h"
 #include "ShengHardwareInfo.h"''')])
