@@ -30,6 +30,9 @@ jobs:
           clang -fsanitize=address,undefined -O1 -g -Wall -Wextra -Werror \
             -Iwinuefi/Include winuefi/tests/test_sharky_menu_host.c -o /tmp/test_sharky_menu_host
           /tmp/test_sharky_menu_host
+          clang -fsanitize=address,undefined -O1 -g -Wall -Wextra -Werror \
+            -Iwinuefi/Include winuefi/tests/test_prime_handoff.c -o /tmp/test_prime_handoff
+          /tmp/test_prime_handoff
           make -C winuefi/BootShim FD_BASE=0xA7100000 FD_SIZE=0x00300000
           ls -lh winuefi/BootShim/BootShim.Dualboot.bin
 
@@ -452,7 +455,10 @@ jobs:
                   itxt = itxt.replace("[Guids]\n", "[Guids]\n  gEfiGlobalVariableGuid\n", 1)
               else:
                   itxt += "\n[Guids]\n  gEfiGlobalVariableGuid\n"
+          if not re.search(r"(?m)^\s*IoLib\s*$", itxt):
+              itxt = itxt.replace("[LibraryClasses]\n", "[LibraryClasses]\n  IoLib\n", 1)
           pbm_inf.write_text(itxt)
+          shutil.copy2("winuefi/Include/ShengPrimeHandoff.h", pbm_dir / "ShengPrimeHandoff.h")
           shutil.copy2(pkg / "Include/ShengBootGuard.h", pbm_dir / "ShengBootGuard.h")
           shutil.copy2("winuefi/Include/BootResetCore.h", pbm_dir / "BootResetCore.h")
           shutil.copy2("winuefi/Include/SharkyBootMenuFont.h", pbm_dir / "SharkyBootMenuFont.h")
@@ -573,6 +579,22 @@ jobs:
           echo "Built Daily 12GB FD=$FD_12GB"
           cp "$FD_12GB" out_uefi/SILICIUM_UEFI_12GB.fd
           pack_img "$FD_12GB" "UEFI-sheng-12gb.img"
+
+          # Keep the experiment separate from all daily, watchdog and installer builds.
+          if [[ "$GITHUB_REPOSITORY" == */UEFI-sheng ]]; then
+            PBM_C=uefi-src/Silicon/Qualcomm/QcomPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
+            cp "$PBM_C" "$PBM_C.daily"
+            { echo '#define SHENG_PRIME_HANDOFF_TEST 1'; cat "$PBM_C.daily"; } > "$PBM_C"
+            (cd uefi-src && export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu- && python3 ./build_uefi.py -d sheng -r DEBUG)
+            if cmp -s "$FD_12GB" out_uefi/SILICIUM_UEFI_12GB.fd; then
+              echo 'Prime test unexpectedly identical to daily firmware' >&2
+              exit 1
+            fi
+            cp "$FD_12GB" out_uefi/SILICIUM_UEFI_12GB_PRIME_TEST.fd
+            pack_img "$FD_12GB" "UEFI-sheng-12gb-prime-test.img"
+            (cd out_uefi && sha256sum UEFI-sheng-12gb-prime-test.img SILICIUM_UEFI_12GB_PRIME_TEST.fd > prime-test.sha256)
+            cp "$PBM_C.daily" "$PBM_C"
+          fi
 
           # Incremental rebuild with SHENG_16GB_MEMORY_MAP (16 GiB RAM static fallback)
           cp "${MML_C}.8gb.bak" "$MML_C"

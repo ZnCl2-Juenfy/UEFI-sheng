@@ -20,6 +20,17 @@
 #include "SharkyBootConfig.h"
 #include "SharkySlotCore.h"
 
+#if defined(SHENG_PRIME_HANDOFF_TEST)
+#include <Library/IoLib.h>
+#include "ShengPrimeHandoff.h"
+STATIC VOID EFIAPI ShengPrimeOnExit (EFI_EVENT Event, VOID *Context)
+{
+  (VOID)Event;
+  (VOID)Context;
+  ShengPrimeHandoff ();
+}
+#endif
+
 /* 4-arg ARM SMCCC 1.1 SMC helper for Qualcomm SCM (SDI disable + TCSR dload clear) */
 STATIC UINT64 __attribute__((noinline))
 ShengSmcCall4 (
@@ -1786,7 +1797,19 @@ ShengTryBootFromAllFs (VOID)
     DEBUG ((DEBUG_ERROR, "[WIN] 4. LoadImage -> %r\n", Status));
     if (!EFI_ERROR (Status)) {
       DEBUG ((DEBUG_ERROR, "[WIN] 5. Calling StartImage...\n"));
+#if defined(SHENG_PRIME_HANDOFF_TEST)
+      EFI_EVENT PrimeEvent = NULL;
+      if (ShengPrimeWindowsPath (Chosen->EfiPathAscii)) {
+        EFI_STATUS PrimeStatus = gBS->CreateEvent (
+          EVT_SIGNAL_EXIT_BOOT_SERVICES, TPL_CALLBACK, ShengPrimeOnExit, NULL, &PrimeEvent);
+        if (EFI_ERROR (PrimeStatus)) { PrimeEvent = NULL; }
+        DEBUG ((DEBUG_ERROR, "[WIN] Prime handoff test registration: %r\n", PrimeStatus));
+      }
+#endif
       Status = gBS->StartImage (ImageHandle, NULL, NULL);
+#if defined(SHENG_PRIME_HANDOFF_TEST)
+      if (PrimeEvent != NULL) { gBS->CloseEvent (PrimeEvent); }
+#endif
       DEBUG ((DEBUG_ERROR, "[WIN] 6. StartImage returned -> %r\n", Status));
 #if defined(SHENG_FASTBOOT_TEST_BUILD)
       ShengBcbReboot ("bootonce-bootloader");
