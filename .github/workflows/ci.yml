@@ -34,6 +34,9 @@ jobs:
           clang -fsanitize=address,undefined -O1 -g -Wall -Wextra -Werror \
             -Iwinuefi/Include winuefi/tests/test_prime_handoff.c -o /tmp/test_prime_handoff
           /tmp/test_prime_handoff
+          clang -fsanitize=address,undefined -O1 -g -Wall -Wextra -Werror \
+            -Iwinuefi/Include winuefi/tests/test_sheng_ddr.c -o /tmp/test_sheng_ddr
+          /tmp/test_sheng_ddr
           make -C winuefi/BootShim FD_BASE=0xA7100000 FD_SIZE=0x00300000
           ls -lh winuefi/BootShim/BootShim.Dualboot.bin
 
@@ -202,6 +205,7 @@ jobs:
               end = code.index('  return EFI_SUCCESS;', begin)
               code = code[:begin] + """  // SHENG_DDR_PLAN: highest enabled entry, even with trailing disabled rows.
             *MaxSpeed = 0;
+            if (DdrFreqTable.num_ddr_freqs > ARRAY_SIZE (DdrFreqTable.ddr_freq)) { return EFI_COMPROMISED_DATA; }
             for (UINTN i = 0; i < DdrFreqTable.num_ddr_freqs; i++) {
               if (DdrFreqTable.ddr_freq[i].enable) {
                 UINT32 Speed = DdrFreqTable.ddr_freq[i].freq_khz / 1000;
@@ -281,6 +285,7 @@ jobs:
           mml.write_text(mtxt)
 
           # 5a. Install authoritative Sheng MemoryMapLib, ShengPlatformSecLib (SMMU bypass + daily/test switch), and ShengBootGuardDxe
+          shutil.copy2("winuefi/Include/ShengSmem.h", pkg / "Include/ShengSmem.h")
           shutil.copy2("winuefi/Library/MemoryMapLib/MemoryMapLib.c", pkg / "Library/MemoryMapLib/MemoryMapLib.c")
           shutil.copy2("winuefi/Library/ShengPlatformSecLib/ShengPlatformSecLib.c", pkg / "Library/ShengPlatformSecLib/ShengPlatformSecLib.c")
           shutil.copy2("winuefi/Drivers/ShengBootGuardDxe/ShengBootGuardDxe.c", pkg / "Drivers/ShengBootGuardDxe/ShengBootGuardDxe.c")
@@ -605,6 +610,14 @@ jobs:
             pack_img "$FD_12GB" "UEFI-sheng-12gb-prime-test.img"
             (cd out_uefi && sha256sum UEFI-sheng-12gb-prime-test.img SILICIUM_UEFI_12GB_PRIME_TEST.fd > prime-test.sha256)
             cp "$PBM_C.daily" "$PBM_C"
+
+            # Independent, read-only DDR test. Restore the regular boot manager first.
+            python3 winuefi/scripts/enable_ddr_test.py uefi-src
+            (cd uefi-src && export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu- && python3 ./build_uefi.py -d sheng -r DEBUG)
+            cp "$FD_12GB" out_uefi/SILICIUM_UEFI_12GB_DDR_TEST.fd
+            pack_img "$FD_12GB" "UEFI-sheng-12gb-ddr-test.img"
+            (cd out_uefi && sha256sum UEFI-sheng-12gb-ddr-test.img SILICIUM_UEFI_12GB_DDR_TEST.fd > ddr-test.sha256)
+            python3 winuefi/scripts/enable_ddr_test.py uefi-src --restore
           fi
 
           # Incremental rebuild with SHENG_16GB_MEMORY_MAP (16 GiB RAM static fallback)
@@ -628,6 +641,16 @@ jobs:
           echo "Built Test FD=$FD_TEST"
           cp "$FD_TEST" out_uefi/SILICIUM_UEFI_TEST.fd
           pack_img "$FD_TEST" "UEFI-sheng-test.img"
+          python3 - << 'PY'
+          import lzma
+          from pathlib import Path
+          for fd in Path('out_uefi').glob('*.fd'):
+              data = fd.read_bytes()
+              stream = data.index(bytes.fromhex('5d00000001'))
+              payload = lzma.LZMADecompressor(lzma.FORMAT_ALONE).decompress(data[stream:])
+              assert (b'DDR: SMEM 603' in payload) == ('DDR_TEST' in fd.name), fd
+              assert (b'[WIN] Prime handoff test registration' in payload) == ('PRIME_TEST' in fd.name), fd
+          PY
           ls -lh out_uefi/
 
       - name: Upload ACPI & UEFI artifacts

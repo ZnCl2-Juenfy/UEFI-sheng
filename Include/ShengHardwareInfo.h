@@ -52,12 +52,17 @@ ShengUpdateHardwareInfo (VOID)
   SMBIOS_TABLE_TYPE17 *Ram = &mSmBiosType17.Table;
   mSmBiosType17.Strings[0] = "Onboard Memory";
   mSmBiosType17.Strings[1] = "LPDDR5X";
-  // Keep the vendor detected by GetDdrDetails, with no hard-coded fallback.
-  if (Ram->ModuleManufacturerID == 0 || mSmBiosType17.Strings[2] == NULL ||
+  // The Qualcomm helper uses raw MR5 codes. They are not JEP106 module IDs.
+  // Keep any known manufacturer text, never synthesize a part or serial number.
+  if (mSmBiosType17.Strings[2] == NULL ||
       AsciiStrCmp (mSmBiosType17.Strings[2], "Not Specified") == 0) {
     Ram->Manufacturer = 0;
     mSmBiosType17.Strings[2] = NULL;
   }
+  Ram->ModuleManufacturerID = 0;
+#if defined(SHENG_DDR_TEST)
+  ShengApplyDdrInfo (Ram);
+#endif
   Ram->SerialNumber = 0;
   Ram->AssetTag = 0;
   Ram->PartNumber = 0;
@@ -83,9 +88,15 @@ ShengRegisterOemStrings (VOID)
 {
   CHAR8 *Strings[] = {
     "Platform: Xiaomi sheng / Qualcomm SM8550 (Kailua)",
-    "CPU: 3x Cortex-A510, 2x Cortex-A715, 2x Cortex-A710, 1x Cortex-X3",
+    "CPU: 3x Cortex-A510, 2x Cortex-A715, 2x Cortex-A710",
+    "CPU: 1x Cortex-X3 (Prime)",
     "EPSS maximum OPP (MHz): 2016 / 2803.2 / 3187.2",
-    "GPU: Qualcomm Adreno 740",
+    "GPU: Qualcomm Adreno 740 (integrated, shared system memory)",
+    "Memory: LPDDR5X, 64-bit, onboard",
+#if defined(SHENG_DDR_TEST)
+    mShengDdrSource,
+    mShengDdrPlan,
+#endif
     "Panel: 3048 x 2032, dual DSI",
     "Storage interface: UFS",
     "Wireless: Qualcomm WCN7850",
