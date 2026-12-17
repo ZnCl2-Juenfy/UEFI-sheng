@@ -95,7 +95,9 @@ ShengRegisterOemStrings (VOID)
     "Memory: LPDDR5X, 64-bit, onboard",
 #if defined(SHENG_DDR_TEST)
     mShengDdrSource,
+    mShengDdrVendor,
     mShengDdrPlan,
+    mShengDdrRows,
 #endif
     "Panel: 3048 x 2032, dual DSI",
     "Storage interface: UFS",

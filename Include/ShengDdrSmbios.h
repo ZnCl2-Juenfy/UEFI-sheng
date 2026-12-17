@@ -1,32 +1,60 @@
 // SPDX-License-Identifier: MIT
 // Independent 12 GiB inventory experiment. No clock, voltage or power changes.
+#if !defined(SHENG_DDR_HOST)
 #include <Library/HobLib.h>
+#endif
 #include "ShengDdr.h"
 
 STATIC CHAR8 mShengDdrSource[64] = "DDR: no SEC handoff";
+STATIC CHAR8 mShengDdrVendor[64] = "DDR: no identity data";
 STATIC CHAR8 mShengDdrPlan[64] = "DDR: frequency plan unavailable";
+STATIC CHAR8 mShengDdrRows[64] = "DDR: no plan diagnostics";
 
+STATIC VOID
+ShengApplyDdrSnapshot (SMBIOS_TABLE_TYPE17 *Ram, CONST SHENG_DDR_INFO *Info)
+{
+  if (Info->Bytes == 0) {
+    AsciiSPrint (mShengDdrSource, sizeof (mShengDdrSource), "DDR: SMEM 603 not found or empty");
+    return;
+  }
+  if (Info->Bytes != SHENG_DDR_V7_SIZE) {
+    AsciiSPrint (mShengDdrSource, sizeof (mShengDdrSource),
+                 "DDR: SMEM 603 unsupported size %u", Info->Bytes);
+    return;
+  }
+  AsciiSPrint (mShengDdrSource, sizeof (mShengDdrSource),
+               "DDR: SMEM 603 v7 MR5=0x%02x type=%u ch=%u count=%u",
+               (UINT32)Info->Mr5, (UINT32)Info->Type, (UINT32)Info->Channels, (UINT32)Info->Count);
+  // The clock plan lacks a verified WCK ratio. Type 17 requires MT/s.
+  AsciiSPrint (mShengDdrPlan, sizeof (mShengDdrPlan),
+               "DDR: plan kHz max=%u used=%u zero=%u bad=%u", Info->MaxPlanKHz,
+               (UINT32)Info->Used, (UINT32)Info->Zero, (UINT32)Info->OutOfRange);
+  AsciiSPrint (mShengDdrRows, sizeof (mShengDdrRows),
+               "DDR: plan kHz first=%u last=%u flags=0x%02x",
+               Info->FirstKHz, Info->LastKHz, (UINT32)Info->Flags);
+
+  // A missing clock plan or channel count does not invalidate the MR5 byte.
+  CHAR8 *Vendor = ShengDdrVendor (Info->Mr5);
+  if (Info->Type != 8 && Info->Type != 9) {
+    AsciiSPrint (mShengDdrVendor, sizeof (mShengDdrVendor), "DDR: unsupported memory type");
+  } else if (Vendor == NULL) {
+    AsciiSPrint (mShengDdrVendor, sizeof (mShengDdrVendor), "DDR: unknown MR5");
+  } else if (Ram->Manufacturer != 0) {
+    AsciiSPrint (mShengDdrVendor, sizeof (mShengDdrVendor), "DDR: retained platform manufacturer");
+  } else {
+    mSmBiosType17.Strings[2] = Vendor;
+    Ram->Manufacturer = 3;
+    AsciiSPrint (mShengDdrVendor, sizeof (mShengDdrVendor), "DDR: MR5 applied to Type 17");
+  }
+}
+
+#if !defined(SHENG_DDR_HOST)
 STATIC VOID
 ShengApplyDdrInfo (SMBIOS_TABLE_TYPE17 *Ram)
 {
   EFI_GUID Guid = SHENG_DDR_GUID;
   VOID *Hob = GetFirstGuidHob (&Guid);
   if (Hob == NULL || GET_GUID_HOB_DATA_SIZE (Hob) != sizeof (SHENG_DDR_INFO)) { return; }
-  CONST SHENG_DDR_INFO *Info = GET_GUID_HOB_DATA (Hob);
-  if (Info->Valid != 1) {
-    AsciiSPrint (mShengDdrSource, sizeof (mShengDdrSource),
-                 "DDR: SMEM 603 unavailable or unsupported (%u bytes)", Info->Bytes);
-    return;
-  }
-  CHAR8 *Vendor = ShengDdrVendor (Info->Mr5);
-  if (Vendor != NULL && Ram->Manufacturer == 0) {
-    mSmBiosType17.Strings[2] = Vendor;
-    Ram->Manufacturer = 3;
-  }
-  AsciiSPrint (mShengDdrSource, sizeof (mShengDdrSource),
-               "DDR: SMEM 603 MR5=0x%02x type=%u channels=%u",
-               (UINT32)Info->Mr5, (UINT32)Info->Type, (UINT32)Info->Channels);
-  // The clock plan lacks a verified WCK ratio. Type 17 requires MT/s.
-  AsciiSPrint (mShengDdrPlan, sizeof (mShengDdrPlan),
-               "DDR: maximum enabled clock plan entry %u kHz", Info->MaxPlanKHz);
+  ShengApplyDdrSnapshot (Ram, GET_GUID_HOB_DATA (Hob));
 }
+#endif

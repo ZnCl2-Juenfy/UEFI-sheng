@@ -41,6 +41,15 @@ patch(sec, [
 #include "DDRDetails.h"
 #define SHENG_DDR_CAPTURE 1
 #include "ShengDdr.h"
+STATIC_ASSERT (DDR_DETAILS_STRUCT_VERSION == 0x70000, "DDR version");
+STATIC_ASSERT (DDR_INFO_SMEM_END == SHENG_DDR_V7_SIZE, "DDR SMEM size");
+STATIC_ASSERT (sizeof (SHENG_DDR_INFO) % 8 == 0, "DDR HOB alignment");
+STATIC_ASSERT (OFFSET_OF (ddr_details_entry, manufacturer_id) == 0, "DDR MR5");
+STATIC_ASSERT (OFFSET_OF (ddr_details_entry, device_type) == 1, "DDR type");
+STATIC_ASSERT (DDR_TYPE_LPDDR5 == 8 && DDR_TYPE_LPDDR5X == 9, "DDR types");
+STATIC_ASSERT (sizeof (struct ddr_freq_table) == 8, "DDR stride");
+STATIC_ASSERT (OFFSET_OF (struct ddr_freq_table, enable) == 4, "DDR enable");
+STATIC_ASSERT (SHENG_DDR_PLAN_OFFSET + 8 * SHENG_DDR_ROWS == SHENG_DDR_COUNT_OFFSET, "DDR slots");
 STATIC_ASSERT (sizeof (ddr_details_entry) == SHENG_DDR_HEADER_SIZE, "DDR size");
 STATIC_ASSERT (OFFSET_OF (ddr_details_entry, ddr_freq_tbl) == SHENG_DDR_PLAN_OFFSET, "DDR start");
 STATIC_ASSERT (OFFSET_OF (ddr_details_entry, ddr_freq_tbl.num_ddr_freqs) == SHENG_DDR_COUNT_OFFSET, "DDR rows");
