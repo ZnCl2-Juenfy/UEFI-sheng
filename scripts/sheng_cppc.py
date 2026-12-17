@@ -29,7 +29,7 @@ def domains(nodes):
 
 
 def source(nodes):
-    body = ['DefinitionBlock ("", "SSDT", 2, "XIAOMI", "SHNGCPPC", 1)', '{']
+    body = ['DefinitionBlock ("", "SSDT", 2, "XIAOMI", "SHNGCPPC", 2)', '{']
     for uid, domain, count, path, low, high in domains(nodes):
         def slot(index):
             address = COOKIE + 8 * uid + 4 * index
@@ -37,7 +37,9 @@ def source(nodes):
         # Units of 100 kHz preserve 19.2 MHz AMU reference precision. With
         # autonomous selection fixed on, Desired is unused. No EPSS mapping.
         fields = [23, 3, high, high, low, low, NULL, slot(0), NULL, NULL, NULL, NULL,
-                  0, 'ResourceTemplate () { Register (FFixedHW, 64, 0, 1, 4) }',
+                  # FxPPM expects a register buffer even for an unspecified
+                  # Counter Wraparound Time. Integer Zero fails package parsing.
+                  NULL, 'ResourceTemplate () { Register (FFixedHW, 64, 0, 1, 4) }',
                   'ResourceTemplate () { Register (FFixedHW, 64, 0, 0, 4) }',
                   slot(1), NULL, 1, NULL, NULL, 192, (low + 5)//10, (high + 5)//10]
         assert len(fields) == 23
@@ -48,9 +50,33 @@ def source(nodes):
     return '\n'.join(body + ['}', ''])
 
 
+def check_packages(aml):
+    # Check the compiler output, including the actual type of every element.
+    # The generator only emits AML constants and fixed-size GAS buffers here.
+    packages = aml.split(b'\x08_CPC\x12')
+    assert len(packages) == 9
+    for cpu, pkg in enumerate(packages[1:]):
+        assert pkg[0] >> 6 == 1  # two-byte PkgLength
+        end = (pkg[0] & 15) | (pkg[1] << 4)
+        assert pkg[2] == 23
+        pos = 3
+        for field in range(23):
+            if 6 <= field <= 16 or field in (18, 19):
+                assert pkg[pos:pos+7] == bytes.fromhex('11 14 0a 11 82 0c 00'), (cpu, field)
+                if field == 12:
+                    assert pkg[pos+7:pos+19] == bytes(12), (cpu, 'wraparound')
+                assert pkg[pos+19:pos+21] == b'\x79\x00'
+                pos += 21
+            else:
+                assert pkg[pos] in (0, 1, 0x0a, 0x0b), (cpu, field)
+                pos += {0: 1, 1: 1, 0x0a: 2, 0x0b: 3}[pkg[pos]]
+        assert pos == end
+
+
 def header(aml):
     assert aml[:4] == b'SSDT' and aml[16:24] == b'SHNGCPPC' and sum(aml) % 256 == 0
     assert len(aml) == int.from_bytes(aml[4:8], 'little') and len(aml) < 65536
+    check_packages(aml)
     assert aml.count(b'_CPC') == aml.count(b'_PSD') == 8
     for counter in (0, 1):
         assert aml.count(struct.pack('<BBBBQ', 0x7f, 64, 0, 4, counter)) == 8
