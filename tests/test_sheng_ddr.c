@@ -18,7 +18,11 @@ static UINT32 ReadUnaligned32(const UINT32 *p) { UINT32 v; memcpy(&v,p,4); retur
 #define SHENG_DDR_HOST 1
 #define VOID void
 #define AsciiSPrint snprintf
-typedef struct { UINT8 Manufacturer; } SMBIOS_TABLE_TYPE17;
+typedef struct {
+    UINT8 Manufacturer;
+    UINT16 Speed, ConfiguredMemoryClockSpeed;
+    UINT32 ExtendedSpeed, ExtendedConfiguredMemorySpeed;
+} SMBIOS_TABLE_TYPE17;
 static struct { CHAR8 *Strings[4]; } mSmBiosType17;
 #include "ShengDdrSmbios.h"
 _Static_assert(sizeof(SHENG_DDR_INFO)==24, "HOB data must be aligned");
@@ -56,6 +60,42 @@ static void check_vendor(SHENG_DDR_INFO info, const char *expected) {
         assert(!ram.Manufacturer && !mSmBiosType17.Strings[2]);
     }
 }
+static void check_taskmgr_plan(int cached) {
+    // Synthetic interior entries, with the exact limits and counts from sheng.
+    UINT8 *d=make_item(cached);
+    d[0]=255; d[1]=8; d[184]=11;
+    const UINT32 khz[]={0,200000,547000,768000,1555000,1708000,2092000,2736000,3187000,3686000,4224000};
+    for (unsigned i=0; i<11; i++) { w32(d+72+8*i,khz[i]); d[76+8*i]=1; }
+    SHENG_DDR_INFO info=ShengReadDdr(smem);
+    SMBIOS_TABLE_TYPE17 ram={0};
+    ShengApplyDdrSnapshot(&ram,&info);
+    assert(ram.Speed==8448 && ram.ConfiguredMemoryClockSpeed==8448 && ram.Manufacturer==3);
+    assert(!strcmp(mShengDdrRate,"DDR: Type 17 plan estimate 8448 MT/s"));
+    ram=(SMBIOS_TABLE_TYPE17){.Speed=6400};
+    ShengApplyDdrSnapshot(&ram,&info);
+    assert(ram.Speed==6400 && !ram.ConfiguredMemoryClockSpeed);
+    ram=(SMBIOS_TABLE_TYPE17){.ConfiguredMemoryClockSpeed=6400};
+    ShengApplyDdrSnapshot(&ram,&info);
+    assert(!ram.Speed && ram.ConfiguredMemoryClockSpeed==6400);
+    ram=(SMBIOS_TABLE_TYPE17){0};
+    for (unsigned i=0;i<10;i++) {
+        SHENG_DDR_INFO bad=info;
+        switch(i) {
+            case 0: bad.Bytes--;break;
+            case 1: bad.Type=0;break;
+            case 2: bad.Channels=2;break;
+            case 3: bad.Count=0;break;
+            case 4: bad.LastKHz=0;break;
+            case 5: bad.MaxPlanKHz=0xffffffff;break;
+            case 6: bad.OutOfRange=1;break;
+            case 7: bad.Flags=1;break;
+            case 8: bad.Used=1;break;
+            case 9: bad.Zero=0;break;
+        }
+        ShengApplyDdrSnapshot(&ram,&bad);
+        assert(!ram.Speed && !ram.ConfiguredMemoryClockSpeed);
+    }
+}
 int main(void) {
     check_vendor(ShengReadDdr(smem),NULL);
     assert(strstr(mShengDdrSource,"not found"));
@@ -67,7 +107,7 @@ int main(void) {
         check_vendor(r,"SK hynix");
         assert(!strcmp(mShengDdrSource,"DDR: SMEM 603 v7 MR5=0x06 type=9 ch=4 count=3"));
         assert(strstr(mShengDdrVendor,"applied"));
-        SMBIOS_TABLE_TYPE17 ram={3};
+        SMBIOS_TABLE_TYPE17 ram={.Manufacturer=3};
         mSmBiosType17.Strings[2]="Platform";
         ShengApplyDdrSnapshot(&ram,&r);
         assert(!strcmp(mSmBiosType17.Strings[2],"Platform") && strstr(mShengDdrVendor,"retained"));
@@ -106,5 +146,6 @@ int main(void) {
     assert(ShengSmemFindItem(smem,402,&p,&n) && n==100 && p==smem+8192);
     w32(legacy+4,0xfffffff0); assert(!ShengSmemFindItem(smem,402,&p,&n));
     assert(!ShengDdrVendor(0) && !strcmp(ShengDdrVendor(1),"Samsung") && !strcmp(ShengDdrVendor(255),"Micron"));
-    puts("SMEM RAM and DDR fixtures passed");
+    check_taskmgr_plan(0); check_taskmgr_plan(1);
+    puts("SMEM RAM, DDR and Type 17 rate fixtures passed");
 }

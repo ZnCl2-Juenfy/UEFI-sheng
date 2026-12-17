@@ -10,6 +10,30 @@ STATIC CHAR8 mShengDdrVendor[64] = "DDR: no identity data";
 STATIC CHAR8 mShengDdrPlan[64] = "DDR: frequency plan unavailable";
 STATIC CHAR8 mShengDdrRows[64] = "DDR: no plan diagnostics";
 
+STATIC CHAR8 mShengDdrRate[64] = "DDR: Type 17 plan estimate unavailable";
+
+// Task Manager display experiment, restricted to the observed sheng plan.
+// Kalama DCVS models 4 bytes/channel per cycle on 4 x 16-bit DDR channels.
+// Assume the enabled plan ceiling is the configured limit. This is an
+// estimate, not a runtime clock measurement. Never overwrite platform data.
+STATIC VOID
+ShengTryDdrRate (SMBIOS_TABLE_TYPE17 *Ram, CONST SHENG_DDR_INFO *Info)
+{
+  if ((Info->Type != 8 && Info->Type != 9) || Info->Channels != 4 ||
+      Info->Count != 11 || Info->Used != 10 || Info->Zero != 1 ||
+      Info->OutOfRange != 0 || Info->Flags != 0 || Info->FirstKHz != 200000U ||
+      Info->LastKHz != 4224000U || Info->MaxPlanKHz != Info->LastKHz ||
+      Ram->Speed != 0 || Ram->ConfiguredMemoryClockSpeed != 0 ||
+      Ram->ExtendedSpeed != 0 || Ram->ExtendedConfiguredMemorySpeed != 0) {
+    return;
+  }
+  UINT16 Rate = (UINT16)(Info->MaxPlanKHz * 2U / 1000U);
+  Ram->Speed = Rate;
+  Ram->ConfiguredMemoryClockSpeed = Rate;
+  AsciiSPrint (mShengDdrRate, sizeof (mShengDdrRate),
+               "DDR: Type 17 plan estimate %u MT/s", (UINT32)Rate);
+}
+
 STATIC VOID
 ShengApplyDdrSnapshot (SMBIOS_TABLE_TYPE17 *Ram, CONST SHENG_DDR_INFO *Info)
 {
@@ -25,7 +49,7 @@ ShengApplyDdrSnapshot (SMBIOS_TABLE_TYPE17 *Ram, CONST SHENG_DDR_INFO *Info)
   AsciiSPrint (mShengDdrSource, sizeof (mShengDdrSource),
                "DDR: SMEM 603 v7 MR5=0x%02x type=%u ch=%u count=%u",
                (UINT32)Info->Mr5, (UINT32)Info->Type, (UINT32)Info->Channels, (UINT32)Info->Count);
-  // The clock plan lacks a verified WCK ratio. Type 17 requires MT/s.
+  ShengTryDdrRate (Ram, Info);
   AsciiSPrint (mShengDdrPlan, sizeof (mShengDdrPlan),
                "DDR: plan kHz max=%u used=%u zero=%u bad=%u", Info->MaxPlanKHz,
                (UINT32)Info->Used, (UINT32)Info->Zero, (UINT32)Info->OutOfRange);

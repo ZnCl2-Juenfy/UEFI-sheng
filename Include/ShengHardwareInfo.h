@@ -70,7 +70,15 @@ ShengUpdateHardwareInfo (VOID)
   mSmBiosType17.Strings[3] = NULL;
   Ram->TotalWidth = 64;
   Ram->DataWidth = 64;
+#if defined(SHENG_DDR_TEST)
+  // One non-removable memory device. Four channels do not imply four slots.
+  mSmBiosType16.Table.NumberOfMemoryDevices = 1;
+  Ram->FormFactor = MemoryFormFactorChip;
+  Ram->DeviceSet = 0;
+  mSmBiosType17.Strings[0] = "Onboard LPDDR5";
+#else
   Ram->FormFactor = MemoryFormFactorRowOfChips;
+#endif
   Ram->MemoryType = MemoryTypeLpddr5;
   Ram->TypeDetail.Unknown = 0;
   Ram->TypeDetail.Synchronous = 1;
@@ -98,6 +106,7 @@ ShengRegisterOemStrings (VOID)
     mShengDdrVendor,
     mShengDdrPlan,
     mShengDdrRows,
+    mShengDdrRate,
 #endif
     "Panel: 3048 x 2032, dual DSI",
     "Storage interface: UFS",
