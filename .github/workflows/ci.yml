@@ -25,6 +25,7 @@ jobs:
 
       - name: Verify Sheng ACPI SSDT & Host Unit Tests (ASan+UBSan)
         run: |
+          python3 winuefi/scripts/sheng_pptt.py
           iasl -p winuefi/AcpiTables/SSDT_Sheng winuefi/AcpiTables/SSDT_Sheng.asl
           ls -lh winuefi/AcpiTables/*.aml
           clang -fsanitize=address,undefined -O1 -g -Wall -Wextra -Werror \
@@ -167,25 +168,17 @@ jobs:
               dtxt = dtxt.replace('PcdSmbiosSystemManufacturer|"Xiaomi"', 'PcdSmbiosSystemManufacturer|"Xiaomi"\n  ' + fw_vendor + '\n  ' + fw_version, 1)
           dsc.write_text(dtxt)
 
-          # 4b. Fill remaining SMBIOS strings (family/version/serial placeholders/socket info) and memory/chassis details in SmBiosTableDxe + QcomPkg.
+          # 4b. Apply the sheng inventory after SoC discovery so the generic
+          # helpers cannot overwrite the processor and memory fields.
           smbios_dxe = Path("uefi-src/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTable.c")
           sd = smbios_dxe.read_text().replace("\r\n", "\n")
-          if "SHENG_SMBIOS_IDENTITY" not in sd:
-              o1 = "  mSmBiosType1.Strings[4] = (CHAR8 *)FixedPcdGetPtr (PcdSmbiosSystemRetailSku);\n"
-              assert o1 in sd, "SmBiosTable.c: Type1 strings anchor missing"
-              sd = sd.replace(o1, o1 + '  mSmBiosType1.Strings[3] = "sheng"; /* SHENG_SMBIOS_IDENTITY */\n', 1)
-              o2 = "  mSmBiosType2.Strings[1] = (CHAR8 *)FixedPcdGetPtr (PcdSmbiosSystemBoardModel);\n"
-              assert o2 in sd, "SmBiosTable.c: Type2 strings anchor missing"
-              sd = sd.replace(o2, o2 + '  mSmBiosType2.Strings[2] = "1.0";\n  mSmBiosType2.Strings[3] = "sheng-board";\n  mSmBiosType2.Strings[4] = "sheng";\n  mSmBiosType2.Strings[5] = "Mainboard";\n', 1)
-              o3 = "  mSmBiosType3.Strings[0] = (CHAR8 *)FixedPcdGetPtr (PcdSmbiosSystemManufacturer);\n"
-              assert o3 in sd, "SmBiosTable.c: Type3 strings anchor missing"
-              sd = sd.replace(o3, o3 + '  mSmBiosType3.Strings[1] = "1.0";\n  mSmBiosType3.Strings[2] = "sheng-chassis";\n  mSmBiosType3.Strings[3] = "sheng";\n', 1)
-              o4 = "  mSmBiosType4.Strings[5] = (CHAR8 *)FixedPcdGetPtr (PcdSmbiosProcessorPartNumber);\n"
-              assert o4 in sd, "SmBiosTable.c: Type4 strings anchor missing"
-              sd = sd.replace(o4, o4 + '  mSmBiosType4.Strings[3] = "sheng-cpu";\n  mSmBiosType4.Strings[4] = "sheng";\n  mSmBiosType4.Strings[6] = "SM8550";\n  mSmBiosType4.Table.MaxSpeed = 3187;\n  mSmBiosType4.Table.CurrentSpeed = 3187;\n  mSmBiosType4.Table.Status = 0x41;\n  /* Status: Populated (0x40) + Enabled (0x01) so the OS accepts this Type 4 record */\n', 1)
-              o17 = "  mSmBiosType17.Table.VolatileSize = MemorySize;\n"
-              assert o17 in sd, "SmBiosTable.c: Type17 strings anchor missing"
-              sd = sd.replace(o17, o17 + '  mSmBiosType17.Strings[0] = "Onboard Memory";\n  mSmBiosType17.Strings[1] = "Onboard";\n  mSmBiosType17.Strings[2] = "SK Hynix";\n  mSmBiosType17.Strings[3] = "sheng-ram";\n  mSmBiosType17.Strings[4] = "sheng";\n  mSmBiosType17.Strings[5] = "LPDDR5X";\n  mSmBiosType17.Strings[6] = "1.0";\n  mSmBiosType17.Table.TotalWidth = 64;\n  mSmBiosType17.Table.DataWidth = 64;\n  mSmBiosType17.Table.FormFactor = MemoryFormFactorRowOfChips;\n  mSmBiosType17.Table.MemoryType = MemoryTypeLpddr5;\n  mSmBiosType17.Table.Speed = 8533;\n  mSmBiosType17.Table.ConfiguredMemoryClockSpeed = 8533;\n  mSmBiosType17.Table.ConfiguredVoltage = 1050;\n  mSmBiosType17.Table.MinimumVoltage = 1050;\n  mSmBiosType17.Table.MaximumVoltage = 1050;\n', 1)
+          shutil.copy2("winuefi/Include/ShengHardwareInfo.h", smbios_dxe.parent / "ShengHardwareInfo.h")
+          if '#include "ShengHardwareInfo.h"' not in sd:
+              entry = 'EFI_STATUS\nEFIAPI\nSmBiosTableDriverEntry ('
+              register = '  RegisterSmBiosTables ();'
+              assert sd.count(entry) == sd.count(register) == 1, 'Unexpected SMBIOS driver layout'
+              sd = sd.replace(entry, '#include "ShengHardwareInfo.h"\n\n' + entry)
+              sd = sd.replace(register, '  ShengUpdateHardwareInfo ();\n' + register + '\n  ShengRegisterOemStrings ();')
               smbios_dxe.write_text(sd)
           qcom_smbios = Path("uefi-src/Silicon/Qualcomm/QcomPkg/Library/SmBiosTableLib/SmBiosTable.c")
           qd = qcom_smbios.read_text().replace("\r\n", "\n")
@@ -200,6 +193,24 @@ jobs:
               assert fam_anchor in qd, "QcomPkg SmBiosTable.c: family anchor missing"
               qd = qd.replace(fam_anchor, fam_anchor + '  AsciiStrCpyS (ChipIdString, 16, "Xiaomi Pad"); /* SHENG_SMBIOS_FAMILY */\n  Status = EFI_SUCCESS;\n', 1)
               qcom_smbios.write_text(qd)
+
+          # Firmware can leave disabled rows at the end of the DDR plan.
+          utils = qcom_smbios.parent / "Utils.c"
+          code = utils.read_text().replace("\r\n", "\n")
+          if 'SHENG_DDR_PLAN' not in code:
+              begin = code.index('  // Go thru each DDR Freq', code.index('GetDdrSpeeds ('))
+              end = code.index('  return EFI_SUCCESS;', begin)
+              code = code[:begin] + """  // SHENG_DDR_PLAN: highest enabled entry, even with trailing disabled rows.
+            *MaxSpeed = 0;
+            for (UINTN i = 0; i < DdrFreqTable.num_ddr_freqs; i++) {
+              if (DdrFreqTable.ddr_freq[i].enable) {
+                UINT32 Speed = DdrFreqTable.ddr_freq[i].freq_khz / 1000;
+                if (Speed > *MaxSpeed) { *MaxSpeed = Speed; }
+              }
+            }
+            if (*MaxSpeed == 0) { return EFI_NOT_FOUND; }
+          """ + code[end:]
+              utils.write_text(code)
 
           # 4c. Report a tablet chassis and non-ECC soldered memory.
           tdef = Path("uefi-src/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/TableDefinitions.h")
