@@ -619,6 +619,14 @@ jobs:
             pack_img "$FD_12GB" "UEFI-sheng-12gb-ddr-test.img"
             (cd out_uefi && sha256sum UEFI-sheng-12gb-ddr-test.img SILICIUM_UEFI_12GB_DDR_TEST.fd > ddr-test.sha256)
 
+            # Only this extra image reserves GPU memory. Keep the DDR test settings.
+            cp winuefi/Include/ShengVram.h "$(dirname "$PBM_C")/"
+            { echo '#define SHENG_VRAM_TEST 1'; cat "$PBM_C.daily"; } > "$PBM_C"
+            (cd uefi-src && export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu- && python3 ./build_uefi.py -d sheng -r DEBUG)
+            cp "$FD_12GB" out_uefi/SILICIUM_UEFI_12GB_VRAM_TEST.fd
+            pack_img "$FD_12GB" "UEFI-sheng-12gb-vram-test.img"
+            (cd out_uefi && sha256sum UEFI-sheng-12gb-vram-test.img SILICIUM_UEFI_12GB_VRAM_TEST.fd > vram-test.sha256)
+
             # Retain the tested DDR path while trying autonomous ARM CPPC.
             cp /tmp/ShengCppcAml.h winuefi/Include/ShengCppc.h "$(dirname "$PBM_C")/"
             { echo '#define SHENG_CPPC_TEST 1'; cat "$PBM_C.daily"; } > "$PBM_C"
@@ -658,8 +666,9 @@ jobs:
               data = fd.read_bytes()
               stream = data.index(bytes.fromhex('5d00000001'))
               payload = lzma.LZMADecompressor(lzma.FORMAT_ALONE).decompress(data[stream:])
-              assert (b'DDR: SMEM 603' in payload) == ('DDR_TEST' in fd.name or 'CPPC_TEST' in fd.name), fd
-              assert (b'Onboard LPDDR5 (4 ch)' in payload) == ('DDR_TEST' in fd.name or 'CPPC_TEST' in fd.name), fd
+              assert (b'DDR: SMEM 603' in payload) == ('DDR_TEST' in fd.name or 'CPPC_TEST' in fd.name or 'VRAM_TEST' in fd.name), fd
+              assert (b'Onboard LPDDR5 (4 ch)' in payload) == ('DDR_TEST' in fd.name or 'CPPC_TEST' in fd.name or 'VRAM_TEST' in fd.name), fd
+              assert (b'[WIN] SGVR 1 GiB reservation' in payload) == ('VRAM_TEST' in fd.name), fd
               assert (b'SHNGCPPC' in payload) == ('CPPC_TEST' in fd.name), fd
               assert (b'[WIN] Prime handoff test registration' in payload) == ('PRIME_TEST' in fd.name), fd
           PY

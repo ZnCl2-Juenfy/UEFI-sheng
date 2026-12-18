@@ -23,6 +23,9 @@
 #if defined(SHENG_CPPC_TEST)
 #include "ShengCppc.h"
 #endif
+#if defined(SHENG_VRAM_TEST)
+#include "ShengVram.h"
+#endif
 
 #if defined(SHENG_PRIME_HANDOFF_TEST)
 #include <Library/IoLib.h>
@@ -1788,6 +1791,14 @@ ShengTryBootFromAllFs (VOID)
     {
       EFI_STATUS BcbSt = ShengWriteMiscBcb ("bootonce-bootloader");
       DEBUG ((DEBUG_ERROR, "[WIN] Test build: wrote misc BCB 'bootonce-bootloader' -> %r\n", BcbSt));
+    }
+#endif
+#if defined(SHENG_VRAM_TEST)
+    CONST CHAR8 *VramPath = Chosen->EfiPathAscii;
+    if (*VramPath == '\\') { ++VramPath; }
+    if (SharkyStrCaseEq (VramPath, "EFI\\Microsoft\\Boot\\bootmgfw.efi")) {
+      EFI_STATUS VramStatus = ShengReserveVram ();
+      DEBUG ((DEBUG_ERROR, "[WIN] SGVR 1 GiB reservation: %r\n", VramStatus));
     }
 #endif
 #if defined(SHENG_CPPC_TEST)
