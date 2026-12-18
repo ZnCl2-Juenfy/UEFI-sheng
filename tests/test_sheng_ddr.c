@@ -92,6 +92,7 @@ static void check_taskmgr_plan(int cached) {
     assert(channels==0);
     ShengRegisterChannels(0x1234);
     assert(channels==4);
+    assert(!strcmp(ShengDdrLocator(),"Onboard LPDDR5 (4 ch)"));
     assert(ram.Speed==8448 && ram.ConfiguredMemoryClockSpeed==8448 && ram.Manufacturer==3);
     assert(!strcmp(mShengDdrRate,"DDR: Type 17 plan estimate 8448 MT/s"));
     ram=(SMBIOS_TABLE_TYPE17){.Speed=6400};
@@ -119,6 +120,7 @@ static void check_taskmgr_plan(int cached) {
         channels=0;
         ShengRegisterChannels(0x1234);
         assert(channels==(i<3 ? 0 : 4));
+        assert(!strcmp(ShengDdrLocator(),i<3 ? "Onboard LPDDR5" : "Onboard LPDDR5 (4 ch)"));
         assert(!ram.Speed && !ram.ConfiguredMemoryClockSpeed);
     }
 }

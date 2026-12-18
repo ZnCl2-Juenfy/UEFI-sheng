@@ -75,7 +75,7 @@ ShengUpdateHardwareInfo (VOID)
   mSmBiosType16.Table.NumberOfMemoryDevices = 1;
   Ram->FormFactor = MemoryFormFactorChip;
   Ram->DeviceSet = 0;
-  mSmBiosType17.Strings[0] = "Onboard LPDDR5";
+  mSmBiosType17.Strings[0] = ShengDdrLocator ();
 #else
   Ram->FormFactor = MemoryFormFactorRowOfChips;
 #endif

@@ -7,6 +7,14 @@
 
 STATIC UINT8 mShengChannelCount;
 
+// Some inventory tools only display the Type 17 locator. Keep the physical
+// package and Type 37 links intact, and only label confirmed configurations.
+STATIC CHAR8 *
+ShengDdrLocator (VOID)
+{
+  return mShengChannelCount == 4 ? "Onboard LPDDR5 (4 ch)" : "Onboard LPDDR5";
+}
+
 // Type 37 describes connections. All four channels connect to the single
 // soldered package, each with one load. Do not multiply the Type 17 capacity.
 STATIC VOID
