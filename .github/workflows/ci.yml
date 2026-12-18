@@ -597,21 +597,22 @@ jobs:
           cp "$FD_12GB" out_uefi/SILICIUM_UEFI_12GB.fd
           pack_img "$FD_12GB" "UEFI-sheng-12gb.img"
 
-          # Keep the experiment separate from all daily, watchdog and installer builds.
-          if [[ "$GITHUB_REPOSITORY" == */UEFI-sheng ]]; then
+          # The installer can request only the SGVR variant. Keep CPU trials separate.
+          if [[ "$GITHUB_REPOSITORY" == */UEFI-sheng || "${SHENG_SGVR_INSTALLER:-0}" == 1 ]]; then
             PBM_C=uefi-src/Silicon/Qualcomm/QcomPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
             cp "$PBM_C" "$PBM_C.daily"
-            { echo '#define SHENG_PRIME_HANDOFF_TEST 1'; cat "$PBM_C.daily"; } > "$PBM_C"
-            (cd uefi-src && export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu- && python3 ./build_uefi.py -d sheng -r DEBUG)
-            if cmp -s "$FD_12GB" out_uefi/SILICIUM_UEFI_12GB.fd; then
-              echo 'Prime test unexpectedly identical to daily firmware' >&2
-              exit 1
+            if [[ "${SHENG_SGVR_INSTALLER:-0}" != 1 ]]; then
+              { echo '#define SHENG_PRIME_HANDOFF_TEST 1'; cat "$PBM_C.daily"; } > "$PBM_C"
+              (cd uefi-src && export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu- && python3 ./build_uefi.py -d sheng -r DEBUG)
+              if cmp -s "$FD_12GB" out_uefi/SILICIUM_UEFI_12GB.fd; then
+                echo 'Prime test unexpectedly identical to daily firmware' >&2
+                exit 1
+              fi
+              cp "$FD_12GB" out_uefi/SILICIUM_UEFI_12GB_PRIME_TEST.fd
+              pack_img "$FD_12GB" "UEFI-sheng-12gb-prime-test.img"
+              (cd out_uefi && sha256sum UEFI-sheng-12gb-prime-test.img SILICIUM_UEFI_12GB_PRIME_TEST.fd > prime-test.sha256)
+              cp "$PBM_C.daily" "$PBM_C"
             fi
-            cp "$FD_12GB" out_uefi/SILICIUM_UEFI_12GB_PRIME_TEST.fd
-            pack_img "$FD_12GB" "UEFI-sheng-12gb-prime-test.img"
-            (cd out_uefi && sha256sum UEFI-sheng-12gb-prime-test.img SILICIUM_UEFI_12GB_PRIME_TEST.fd > prime-test.sha256)
-            cp "$PBM_C.daily" "$PBM_C"
-
             # Independent, read-only DDR test. Restore the regular boot manager first.
             python3 winuefi/scripts/enable_ddr_test.py uefi-src
             (cd uefi-src && export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu- && python3 ./build_uefi.py -d sheng -r DEBUG)
@@ -627,13 +628,15 @@ jobs:
             pack_img "$FD_12GB" "UEFI-sheng-12gb-vram-test.img"
             (cd out_uefi && sha256sum UEFI-sheng-12gb-vram-test.img SILICIUM_UEFI_12GB_VRAM_TEST.fd > vram-test.sha256)
 
-            # Retain the tested DDR path while trying autonomous ARM CPPC.
-            cp /tmp/ShengCppcAml.h winuefi/Include/ShengCppc.h "$(dirname "$PBM_C")/"
-            { echo '#define SHENG_CPPC_TEST 1'; cat "$PBM_C.daily"; } > "$PBM_C"
-            (cd uefi-src && export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu- && python3 ./build_uefi.py -d sheng -r DEBUG)
-            cp "$FD_12GB" out_uefi/SILICIUM_UEFI_12GB_CPPC_TEST.fd
-            pack_img "$FD_12GB" "UEFI-sheng-12gb-cppc-test.img"
-            (cd out_uefi && sha256sum UEFI-sheng-12gb-cppc-test.img SILICIUM_UEFI_12GB_CPPC_TEST.fd > cppc-test.sha256)
+            if [[ "${SHENG_SGVR_INSTALLER:-0}" != 1 ]]; then
+              # Retain the tested DDR path while trying autonomous ARM CPPC.
+              cp /tmp/ShengCppcAml.h winuefi/Include/ShengCppc.h "$(dirname "$PBM_C")/"
+              { echo '#define SHENG_CPPC_TEST 1'; cat "$PBM_C.daily"; } > "$PBM_C"
+              (cd uefi-src && export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu- && python3 ./build_uefi.py -d sheng -r DEBUG)
+              cp "$FD_12GB" out_uefi/SILICIUM_UEFI_12GB_CPPC_TEST.fd
+              pack_img "$FD_12GB" "UEFI-sheng-12gb-cppc-test.img"
+              (cd out_uefi && sha256sum UEFI-sheng-12gb-cppc-test.img SILICIUM_UEFI_12GB_CPPC_TEST.fd > cppc-test.sha256)
+            fi
             cp "$PBM_C.daily" "$PBM_C"
             python3 winuefi/scripts/enable_ddr_test.py uefi-src --restore
           fi
