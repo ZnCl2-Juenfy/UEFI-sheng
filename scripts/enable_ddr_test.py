@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare an isolated, read-only DDR experiment in the 12 GiB build tree."""
+"""Prepare read-only DDR inventory in the target build tree."""
 from pathlib import Path
 import shutil
 import sys

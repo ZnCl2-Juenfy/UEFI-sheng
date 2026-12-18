@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT
-// sheng 12 GiB experiment. Reserve only conventional, currently free pages.
+// Sheng Windows boot. Reserve only conventional, currently free pages.
 #include <Protocol/AcpiTable.h>
+#ifdef SHENG_VRAM_8GB
+#define SHENG_VRAM_START  0x940000000ULL
+#else
 #define SHENG_VRAM_START  0xA40000000ULL
+#endif
 #define SHENG_VRAM_BYTES  0x08000000ULL
 
 STATIC EFI_STATUS

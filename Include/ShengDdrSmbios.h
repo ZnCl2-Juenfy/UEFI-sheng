@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Independent 12 GiB inventory experiment. No clock, voltage or power changes.
+// Sheng DDR inventory. No clock, voltage or power changes.
 #if !defined(SHENG_DDR_HOST)
 #include <Library/HobLib.h>
 #endif
