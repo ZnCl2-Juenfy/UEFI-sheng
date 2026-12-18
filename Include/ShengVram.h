@@ -2,7 +2,7 @@
 // sheng 12 GiB experiment. Reserve only conventional, currently free pages.
 #include <Protocol/AcpiTable.h>
 #define SHENG_VRAM_START  0xA40000000ULL
-#define SHENG_VRAM_BYTES  0x40000000ULL
+#define SHENG_VRAM_BYTES  0x08000000ULL
 
 STATIC EFI_STATUS
 ShengReserveVram (VOID)

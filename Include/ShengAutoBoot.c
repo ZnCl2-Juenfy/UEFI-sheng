@@ -1798,7 +1798,7 @@ ShengTryBootFromAllFs (VOID)
     if (*VramPath == '\\') { ++VramPath; }
     if (SharkyStrCaseEq (VramPath, "EFI\\Microsoft\\Boot\\bootmgfw.efi")) {
       EFI_STATUS VramStatus = ShengReserveVram ();
-      DEBUG ((DEBUG_ERROR, "[WIN] SGVR 1 GiB reservation: %r\n", VramStatus));
+      DEBUG ((DEBUG_ERROR, "[WIN] SGVR 128 MiB reservation: %r\n", VramStatus));
     }
 #endif
 #if defined(SHENG_CPPC_TEST)

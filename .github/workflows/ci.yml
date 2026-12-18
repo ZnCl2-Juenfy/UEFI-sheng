@@ -668,7 +668,7 @@ jobs:
               payload = lzma.LZMADecompressor(lzma.FORMAT_ALONE).decompress(data[stream:])
               assert (b'DDR: SMEM 603' in payload) == ('DDR_TEST' in fd.name or 'CPPC_TEST' in fd.name or 'VRAM_TEST' in fd.name), fd
               assert (b'Onboard LPDDR5 (4 ch)' in payload) == ('DDR_TEST' in fd.name or 'CPPC_TEST' in fd.name or 'VRAM_TEST' in fd.name), fd
-              assert (b'[WIN] SGVR 1 GiB reservation' in payload) == ('VRAM_TEST' in fd.name), fd
+              assert (b'[WIN] SGVR 128 MiB reservation' in payload) == ('VRAM_TEST' in fd.name), fd
               assert (b'SHNGCPPC' in payload) == ('CPPC_TEST' in fd.name), fd
               assert (b'[WIN] Prime handoff test registration' in payload) == ('PRIME_TEST' in fd.name), fd
           PY
