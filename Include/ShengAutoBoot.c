@@ -12,7 +12,6 @@
 #include <Protocol/ScsiPassThruExt.h>
 #include <Protocol/SimpleFileSystem.h>
 #include <Protocol/SimpleTextIn.h>
-#include <Protocol/Tcg2Protocol.h>
 #include <Protocol/UfsDeviceConfig.h>
 #include <Protocol/UfsHostController.h>
 #include "ShengBootGuard.h"
@@ -1457,48 +1456,16 @@ ShengCountProtocol (IN EFI_GUID *Guid)
   return 0;
 }
 
-/* Only report what this UEFI exposes. Never submit TPM commands or change PCRs. */
-STATIC CONST CHAR8 *
-ShengTcg2State (OUT EFI_STATUS *Status)
-{
-  EFI_GUID Guid = EFI_TCG2_PROTOCOL_GUID;
-  EFI_TCG2_PROTOCOL *Tcg2 = NULL;
-  EFI_TCG2_BOOT_SERVICE_CAPABILITY Cap;
-
-  *Status = gBS->LocateProtocol (&Guid, NULL, (VOID **)&Tcg2);
-  if (*Status == EFI_NOT_FOUND) { return "no-protocol"; }
-  if (EFI_ERROR (*Status)) { return "lookup-error"; }
-  if (Tcg2 == NULL || Tcg2->GetCapability == NULL) {
-    *Status = EFI_UNSUPPORTED;
-    return "invalid-protocol";
-  }
-  ZeroMem (&Cap, sizeof (Cap));
-  Cap.Size = (UINT8)sizeof (Cap);
-  *Status = Tcg2->GetCapability (Tcg2, &Cap);
-  if (EFI_ERROR (*Status)) { return "capability-error"; }
-  if (Cap.Size <= OFFSET_OF (EFI_TCG2_BOOT_SERVICE_CAPABILITY, TPMPresentFlag)) {
-    *Status = EFI_BAD_BUFFER_SIZE;
-    return "short-capability";
-  }
-  return Cap.TPMPresentFlag ? "tpm-present" : "tpm-absent";
-}
-
 STATIC VOID
 ShengFlushLogs (IN EFI_FILE_PROTOCOL *Root, IN UINT32 FsIdx, IN CONST CHAR16 *BootPath, IN UINTN UfsCount, IN UINTN BlkCount)
 {
   EFI_FILE_PROTOCOL *LogFile = NULL;
-  UINT64 Level;
-  EFI_STATUS TcgStatus;
-  CONST CHAR8 *TcgState = ShengTcg2State (&TcgStatus);
-  __asm__ volatile ("mrs %0, CurrentEL" : "=r" (Level));
-  UINT32 El = (UINT32)((Level >> 2) & 3U);
-  DEBUG ((DEBUG_ERROR, "[SHENG-DIAG] PreBoot EL%u TCG2=%a (%r) END\n", El, TcgState, TcgStatus));
   if (!EFI_ERROR (Root->Open (Root, &LogFile, L"\\uefi_boot.log",
       EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE, 0))) {
-    CHAR8 Msg[384];
+    CHAR8 Msg[192];
     UINTN Len = AsciiSPrint (Msg, sizeof (Msg),
-      "ShengUEFI: FS=%u Boot=%s UFS=%u BLK=%u PreBoot=EL%u TCG2=%a (%r) END\r\n",
-      FsIdx, BootPath, (UINT32)UfsCount, (UINT32)BlkCount, El, TcgState, TcgStatus);
+      "ShengUEFI: FS=%u Boot=%s UFS=%u BLK=%u\r\n",
+      FsIdx, BootPath, (UINT32)UfsCount, (UINT32)BlkCount);
     LogFile->Write (LogFile, &Len, Msg);
     LogFile->Flush (LogFile);
     LogFile->Close (LogFile);

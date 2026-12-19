@@ -195,9 +195,6 @@ PlatformInitialize (VOID)
    * BCB ("bootonce-bootloader") in ShengAutoBoot.c instead, which works safely
    * across HyperOS 1, 2, and 3 without ever entering 9008. */
   DEBUG ((DEBUG_ERROR, "Sheng boot: SDAM 0x04 latch disabled (HyperOS 1/2/3 safe), WDT untouched\n"));
-  UINT64 Level;
-  __asm__ volatile ("mrs %0, CurrentEL" : "=r" (Level));
-  DEBUG ((DEBUG_ERROR, "[SHENG-DIAG] SEC EL%u\n", (UINT32)((Level >> 2) & 3U)));
   ShengPrepareMemoryMap ((CONST VOID *)(UINTN)gSecEntryArg0);
   {
     EFI_MEMORY_REGION_DESCRIPTOR *Desc = NULL;
