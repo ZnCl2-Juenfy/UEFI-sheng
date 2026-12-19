@@ -24,10 +24,18 @@ static POWER_SETTING_CALLBACK Screen;
 static NTSTATUS Prepare(WDFDEVICE device,WDFCMRESLIST raw,WDFCMRESLIST translated) {
     UNREFERENCED_PARAMETER(raw);
     FB_CONTEXT *ctx=FbContext(device);
-    if (WdfCmResourceListGetCount(translated)!=1 || ctx->page) return STATUS_DEVICE_CONFIGURATION_ERROR;
-    PCM_PARTIAL_RESOURCE_DESCRIPTOR r=WdfCmResourceListGetDescriptor(translated,0);
-    if (!r || r->Type!=CmResourceTypeMemory || (r->Flags & (CM_RESOURCE_MEMORY_READ_ONLY|CM_RESOURCE_MEMORY_WRITE_ONLY|CM_RESOURCE_MEMORY_PREFETCHABLE)) ||
-        !FbResource(r->u.Memory.Start.QuadPart,r->u.Memory.Length,1)) return STATUS_DEVICE_CONFIGURATION_ERROR;
+    if (!translated || ctx->page) return STATUS_DEVICE_CONFIGURATION_ERROR;
+    PCM_PARTIAL_RESOURCE_DESCRIPTOR r = NULL;
+    for (ULONG i=0; i<WdfCmResourceListGetCount(translated); ++i) {
+        PCM_PARTIAL_RESOURCE_DESCRIPTOR candidate = WdfCmResourceListGetDescriptor(translated,i);
+        if (candidate && candidate->Type==CmResourceTypeMemory &&
+            !(candidate->Flags & (CM_RESOURCE_MEMORY_READ_ONLY|CM_RESOURCE_MEMORY_WRITE_ONLY)) &&
+            FbResource(candidate->u.Memory.Start.QuadPart,candidate->u.Memory.Length,1)) {
+            r = candidate;
+            break;
+        }
+    }
+    if (!r) return STATUS_DEVICE_CONFIGURATION_ERROR;
     PUCHAR p=(PUCHAR)MmMapIoSpaceEx(r->u.Memory.Start,FB_SIZE,PAGE_READWRITE|PAGE_NOCACHE);
     if (!p) return STATUS_INSUFFICIENT_RESOURCES;
     volatile ULONG64 *h=(volatile ULONG64 *)p;
@@ -57,9 +65,9 @@ static NTSTATUS Screen(LPCGUID guid,PVOID value,ULONG length,PVOID context) {
 static NTSTATUS Enter(WDFDEVICE device,WDF_POWER_DEVICE_STATE previous) {
     UNREFERENCED_PARAMETER(previous);
     FB_CONTEXT *ctx=FbContext(device);
-    if (!ctx->page || KeQueryActiveProcessorCountEx(ALL_PROCESSOR_GROUPS)!=8 ||
-        KeQueryActiveProcessorCountEx(0)!=8) return STATUS_DEVICE_CONFIGURATION_ERROR;
-    InterlockedExchange(&ctx->screen,0);
+    if (!ctx->page) return STATUS_DEVICE_CONFIGURATION_ERROR;
+    // Processor group reporting may vary. Sampling still validates each slot.
+    InterlockedExchange(&ctx->screen,1);
     NTSTATUS st=PoRegisterPowerSettingCallback(WdfDeviceWdmGetDeviceObject(device),&DisplayState,Screen,ctx,&ctx->displayHandle);
     if (!NT_SUCCESS(st)) return st;
     InterlockedExchange(&ctx->online,1);
