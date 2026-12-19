@@ -3,12 +3,12 @@ Signature="$WINDOWS NT$"
 Class=System
 ClassGuid={4d36e97d-e325-11ce-bfc1-08002be10318}
 Provider=%Provider%
-DriverVer=12/19/2026,0.1.1.0
+DriverVer=12/19/2026,0.1.2.0
 CatalogFile=QcomCpuPerf.cat
 PnpLockdown=1
 
 [Manufacturer]
-%Provider%=Models,NTarm64.10.0...26100
+%Manufacturer%=Models,NTarm64.10.0...26100
 
 [Models.NTarm64.10.0...26100]
 %Description%=Feedback,ACPI\SHNG0010
@@ -45,5 +45,6 @@ KmdfService=QcomCpuPerf,WdfConfig
 KmdfLibraryVersion=1.33
 
 [Strings]
-Provider="Qualcomm"
-Description="Qualcomm SM8550 CPPC performance feedback (experimental)"
+Provider="ZnCl2-Juenfy"
+Manufacturer="Qualcomm"
+Description="Qualcomm(R) CPU Performance Feedback Device"

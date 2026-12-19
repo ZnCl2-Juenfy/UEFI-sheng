@@ -175,8 +175,8 @@ jobs:
           dtxt = dtxt.replace('PcdSmbiosSystemBoardModel|"sheng"', 'PcdSmbiosSystemBoardModel|"Pad 6S Pro"')
           proc_model = "gSiliciumPkgTokenSpaceGuid.PcdSmbiosProcessorModel|{0x53,0x6E,0x61,0x70,0x64,0x72,0x61,0x67,0x6F,0x6E,0x28,0x54,0x4D,0x29,0x20,0x38,0x20,0x47,0x65,0x6E,0x20,0x32,0x00}"
           proc_part = "gSiliciumPkgTokenSpaceGuid.PcdSmbiosProcessorPartNumber|{0x53,0x4D,0x38,0x35,0x35,0x30,0x00}"
-          fw_vendor = 'gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor|L"SharkyWoA"'
-          fw_version = 'gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString|L"UEFI-sheng"'
+          fw_vendor = 'gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor|L"Xiaomi"'
+          fw_version = 'gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString|L"UEFI-Xiaomi Pad 6S Pro"'
           if "PcdSmbiosProcessorModel|" not in dtxt:
               dtxt = dtxt.replace('PcdSmbiosSystemManufacturer|"Xiaomi"', 'PcdSmbiosSystemManufacturer|"Xiaomi"\n  ' + proc_model + '\n  ' + proc_part, 1)
           if "PcdFirmwareVendor|" not in dtxt:
