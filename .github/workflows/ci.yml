@@ -659,7 +659,7 @@ jobs:
             (cd out_uefi && sha256sum UEFI-sheng-12gb-cppc-test.img SILICIUM_UEFI_12GB_CPPC_TEST.fd > cppc-test.sha256)
 
             # Independent 12 GiB trial with a reserved feedback page in place of AMU.
-            cp winuefi/Feedback/out/ShengCppcAml.h winuefi/Feedback/firmware/ShengCppc.h winuefi/Feedback/feedback.h "$(dirname "$PBM_C")/"
+            cp winuefi/Feedback/out/ShengCppcAml.h winuefi/Feedback/out/ShengFeedback.aml winuefi/Feedback/firmware/ShengCppc.h winuefi/Feedback/feedback.h "$(dirname "$PBM_C")/"
             { echo '#define SHENG_CPPC_TEST 1'; echo '#define SHENG_VRAM_TEST 1'; cat "$PBM_C.daily"; } > "$PBM_C"
             (cd uefi-src && export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu- && python3 ./build_uefi.py -d sheng -r DEBUG)
             cp "$FD_12GB" out_uefi/SILICIUM_UEFI_12GB_FEEDBACK_TEST.fd
