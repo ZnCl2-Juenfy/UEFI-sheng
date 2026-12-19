@@ -20,11 +20,11 @@
 #include "SharkyBootConfig.h"
 #include "SharkySlotCore.h"
 
-#if defined(SHENG_CPPC_TEST)
-#include "ShengCppc.h"
-#endif
 #if defined(SHENG_VRAM_TEST)
 #include "ShengVram.h"
+#endif
+#if defined(SHENG_CPPC_TEST)
+#include "ShengCppc.h"
 #endif
 
 #if defined(SHENG_PRIME_HANDOFF_TEST)

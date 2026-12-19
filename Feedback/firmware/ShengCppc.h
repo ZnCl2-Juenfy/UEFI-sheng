@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: MIT
-// Replacement only in the dedicated 12 GiB feedback test build.
+// The AML and the UEFI allocator must select the same page.
 #ifndef FB_HOST_TEST
 #include <Protocol/AcpiTable.h>
 #define FB_PTR(address) ((UINT64 *)(UINTN)(address))
 #endif
 #include "feedback.h"
+#ifdef SHENG_VRAM_8GB
+#include "QcomCpuPerf8Aml.h"
+#else
 #include "QcomCpuPerfAml.h"
+#endif
 STATIC EFI_STATUS ShengInstallCppc (VOID)
 {
   STATIC BOOLEAN Installed = FALSE;
@@ -17,7 +21,7 @@ STATIC EFI_STATUS ShengInstallCppc (VOID)
   EFI_STATUS Status = gBS->LocateProtocol (&Guid, NULL, (VOID **)&Tables);
   if (EFI_ERROR (Status)) { return Status; }
   STATIC_ASSERT (EFI_PAGE_SIZE == FB_SIZE, "shared page size");
-  STATIC_ASSERT (FB_BASE + FB_SIZE == 0xA40000000ULL, "must end before SGVR");
+  STATIC_ASSERT (FB_BASE == FB_AML_BASE && FB_BASE + FB_SIZE == SHENG_VRAM_START, "must end before SGVR");
   if (CalculateCheckSum8 ((UINT8 *)mQcomCpuPerf, sizeof (mQcomCpuPerf)) != 0) {
     return EFI_COMPROMISED_DATA;
   }

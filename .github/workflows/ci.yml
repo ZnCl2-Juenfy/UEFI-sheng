@@ -27,14 +27,16 @@ jobs:
         run: |
           python3 winuefi/scripts/sheng_pptt.py
           python3 winuefi/scripts/sheng_cppc.py /tmp
-          if [[ "$GITHUB_REPOSITORY" == */UEFI-sheng && "${SHENG_SGVR_INSTALLER:-0}" != 1 ]]; then
-            python3 -B winuefi/Feedback/firmware/generate.py winuefi iasl
+          python3 -B winuefi/Feedback/firmware/generate.py winuefi iasl
+          for layout in large small; do
+            flags=()
+            if [[ "$layout" == small ]]; then flags+=(-DSHENG_VRAM_8GB=1); fi
             for test in pair worker; do
               clang -fsanitize=address,undefined -O1 -g -Wall -Wextra -Werror \
-                -Iwinuefi/Feedback -Iwinuefi/Feedback/out "winuefi/Feedback/tests/$test.c" -o "/tmp/test_$test"
+                "${flags[@]}" -Iwinuefi/Feedback -Iwinuefi/Feedback/out "winuefi/Feedback/tests/$test.c" -o "/tmp/test_$test"
               "/tmp/test_$test"
             done
-          fi
+          done
           iasl -p winuefi/AcpiTables/SSDT_Sheng winuefi/AcpiTables/SSDT_Sheng.asl
           ls -lh winuefi/AcpiTables/*.aml
           clang -fsanitize=address,undefined -O1 -g -Wall -Wextra -Werror \
@@ -550,9 +552,10 @@ jobs:
           if [[ "${SHENG_SGVR_INSTALLER:-0}" == 1 ]]; then
             python3 winuefi/scripts/enable_ddr_test.py uefi-src
             PBM_C=uefi-src/Silicon/Qualcomm/QcomPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-            cp winuefi/Include/ShengVram.h "$(dirname "$PBM_C")/"
+            cp winuefi/Include/ShengVram.h winuefi/Feedback/out/QcomCpuPerf*Aml.h \
+              winuefi/Feedback/firmware/ShengCppc.h winuefi/Feedback/feedback.h "$(dirname "$PBM_C")/"
             cp "$PBM_C" "$PBM_C.release"
-            { echo '#define SHENG_VRAM_TEST 1'; echo '#define SHENG_VRAM_8GB 1'; cat "$PBM_C.release"; } > "$PBM_C"
+            { echo '#define SHENG_CPPC_TEST 1'; echo '#define SHENG_VRAM_TEST 1'; echo '#define SHENG_VRAM_8GB 1'; cat "$PBM_C.release"; } > "$PBM_C"
           fi
           cd uefi-src
           pip3 install --break-system-packages -r pip-requirements.txt
@@ -608,7 +611,7 @@ jobs:
           # 12 and 16 GiB share the original SGVR address above the 8 GiB limit.
           if [[ "${SHENG_SGVR_INSTALLER:-0}" == 1 ]]; then
             PBM_C=uefi-src/Silicon/Qualcomm/QcomPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-            { echo '#define SHENG_VRAM_TEST 1'; cat "$PBM_C.release"; } > "$PBM_C"
+            { echo '#define SHENG_CPPC_TEST 1'; echo '#define SHENG_VRAM_TEST 1'; cat "$PBM_C.release"; } > "$PBM_C"
           fi
           # Incremental daily rebuild with SHENG_12GB_MEMORY_MAP (12 GiB RAM static fallback)
           MML_C="uefi-src/Platforms/Xiaomi/shengPkg/Library/MemoryMapLib/MemoryMapLib.c"
@@ -703,11 +706,13 @@ jobs:
               data = fd.read_bytes()
               stream = data.index(bytes.fromhex('5d00000001'))
               payload = lzma.LZMADecompressor(lzma.FORMAT_ALONE).decompress(data[stream:])
-              feedback = 'FEEDBACK_TEST' in fd.name
+              feedback = installer or 'FEEDBACK_TEST' in fd.name
               assert (b'SHNGPMU1' in payload) == feedback, fd
               assert (b'SHNG0010' in payload) == feedback, fd
               if feedback:
-                  assert Path('winuefi/Feedback/out/QcomCpuPerf.aml').read_bytes() in payload, fd
+                  name = 'QcomCpuPerf8.aml' if fd.name == 'SILICIUM_UEFI.fd' else 'QcomCpuPerf.aml'
+                  assert payload.count(b'SHNG0010') == 1, fd
+                  assert (Path('winuefi/Feedback/out') / name).read_bytes() in payload, fd
               assert (b'DDR: SMEM 603' in payload) == (installer or feedback or 'DDR_TEST' in fd.name or 'CPPC_TEST' in fd.name or 'VRAM_TEST' in fd.name), fd
               assert (b'Onboard LPDDR5 (4 ch)' in payload) == (installer or feedback or 'DDR_TEST' in fd.name or 'CPPC_TEST' in fd.name or 'VRAM_TEST' in fd.name), fd
               assert (b'[WIN] SGVR 128 MiB reservation' in payload) == (installer or feedback or 'VRAM_TEST' in fd.name or 'CPPC_TEST' in fd.name), fd

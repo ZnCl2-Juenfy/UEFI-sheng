@@ -2,7 +2,13 @@
 // Shared between UEFI, KMDF and the host fixtures.
 #ifndef SHENG_FEEDBACK_H
 #define SHENG_FEEDBACK_H
-#define FB_BASE 0xA3FFFF000ULL
+#define FB_BASE_8GB 0x93FFFF000ULL
+#define FB_BASE_LARGE 0xA3FFFF000ULL
+#ifdef SHENG_VRAM_8GB
+#define FB_BASE FB_BASE_8GB
+#else
+#define FB_BASE FB_BASE_LARGE
+#endif
 #define FB_SIZE 4096u
 #define FB_MAGIC 0x314D5053474E4853ULL
 #define FB_REF_HZ 19200000ULL
@@ -14,7 +20,7 @@
 #define FB_COUNT 8u
 typedef unsigned long long FB_U64;
 static inline int FbResource(FB_U64 base, FB_U64 length, unsigned count) {
-    return base == FB_BASE && length == FB_SIZE && count == 1;
+    return (base == FB_BASE_8GB || base == FB_BASE_LARGE) && length == FB_SIZE && count == 1;
 }
 static inline int FbReady(unsigned d0, unsigned display, unsigned count) {
     return d0 == 1 && display == 1 && count == FB_COUNT;

@@ -5,6 +5,11 @@
 #include <string.h>
 #include "../feedback.h"
 #define FB_HOST_TEST 1
+#ifdef SHENG_VRAM_8GB
+#define SHENG_VRAM_START 0x940000000ULL
+#else
+#define SHENG_VRAM_START 0xA40000000ULL
+#endif
 #define STATIC static
 #define CONST const
 #define STATIC_ASSERT _Static_assert
@@ -50,7 +55,8 @@ int main(void){
     assert(ShengInstallCppc()==0 && freed==2 && installed==2);
     assert(ShengInstallCppc()==EFI_ALREADY_STARTED && installed==2);
     puts("PASS firmware mock: protocol absent, busy/wrong page, rollback, zeroing, checksum, single install");
-    assert(FbResource(FB_BASE,4096,1));
+    assert(FbResource(FB_BASE_8GB,4096,1) && FbResource(FB_BASE_LARGE,4096,1));
+    assert(!FbResource(FB_BASE-4096,4096,1));
     assert(!FbResource(FB_BASE+4096,4096,1) && !FbResource(FB_BASE,4095,1) && !FbResource(FB_BASE,4096,2));
     assert(FbReady(1,1,8) && !FbReady(0,1,8) && !FbReady(1,0,8) && !FbReady(1,1,7));
     for(unsigned cpu=0;cpu<8;cpu++){

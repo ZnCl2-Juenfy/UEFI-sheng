@@ -31,15 +31,15 @@ static NTSTATUS Prepare(WDFDEVICE device,WDFCMRESLIST raw,WDFCMRESLIST translate
         if (candidate && candidate->Type==CmResourceTypeMemory &&
             !(candidate->Flags & (CM_RESOURCE_MEMORY_READ_ONLY|CM_RESOURCE_MEMORY_WRITE_ONLY)) &&
             FbResource(candidate->u.Memory.Start.QuadPart,candidate->u.Memory.Length,1)) {
+            if (r) return STATUS_DEVICE_CONFIGURATION_ERROR;
             r = candidate;
-            break;
         }
     }
     if (!r) return STATUS_DEVICE_CONFIGURATION_ERROR;
     PUCHAR p=(PUCHAR)MmMapIoSpaceEx(r->u.Memory.Start,FB_SIZE,PAGE_READWRITE|PAGE_NOCACHE);
     if (!p) return STATUS_INSUFFICIENT_RESOURCES;
     volatile ULONG64 *h=(volatile ULONG64 *)p;
-    if (READ_REGISTER_ULONG64(h)!=FB_MAGIC || READ_REGISTER_ULONG64(h+1)!=FB_BASE ||
+    if (READ_REGISTER_ULONG64(h)!=FB_MAGIC || READ_REGISTER_ULONG64(h+1)!=(ULONG64)r->u.Memory.Start.QuadPart ||
         READ_REGISTER_ULONG64(h+2)!=FB_STRIDE || READ_REGISTER_ULONG64(h+3)!=FB_COUNT) {
         MmUnmapIoSpace(p,FB_SIZE);
         return STATUS_DEVICE_CONFIGURATION_ERROR;
