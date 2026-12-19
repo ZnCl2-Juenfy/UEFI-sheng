@@ -26,6 +26,7 @@ jobs:
       - name: Verify Sheng ACPI SSDT & Host Unit Tests (ASan+UBSan)
         run: |
           python3 winuefi/scripts/sheng_pptt.py
+          python3 winuefi/tests/test_pptt.py
           python3 winuefi/scripts/sheng_cppc.py /tmp
           python3 -B winuefi/Feedback/firmware/generate.py winuefi iasl
           for layout in large small; do
@@ -175,7 +176,8 @@ jobs:
           dtxt = dtxt.replace('PcdSmbiosSystemRetailModel|"sheng"', 'PcdSmbiosSystemRetailModel|"Xiaomi Pad 6S Pro 12.4"')
           dtxt = dtxt.replace('PcdSmbiosSystemRetailSku|"sheng"', 'PcdSmbiosSystemRetailSku|"24018RPACC"')
           dtxt = dtxt.replace('PcdSmbiosSystemBoardModel|"sheng"', 'PcdSmbiosSystemBoardModel|"Pad 6S Pro"')
-          proc_model = "gSiliciumPkgTokenSpaceGuid.PcdSmbiosProcessorModel|{0x53,0x6E,0x61,0x70,0x64,0x72,0x61,0x67,0x6F,0x6E,0x28,0x54,0x4D,0x29,0x20,0x38,0x20,0x47,0x65,0x6E,0x20,0x32,0x00}"
+          model = b"Qualcomm(R) Snapdragon(TM) 8 Gen 2\0"
+          proc_model = "gSiliciumPkgTokenSpaceGuid.PcdSmbiosProcessorModel|{" + ','.join(f'0x{b:02X}' for b in model) + "}"
           proc_part = "gSiliciumPkgTokenSpaceGuid.PcdSmbiosProcessorPartNumber|{0x53,0x4D,0x38,0x35,0x35,0x30,0x00}"
           fw_vendor = 'gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor|L"Xiaomi"'
           fw_version = 'gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString|L"UEFI-Xiaomi Pad 6S Pro"'
@@ -199,12 +201,10 @@ jobs:
               smbios_dxe.write_text(sd)
           qcom_smbios = Path("uefi-src/Silicon/Qualcomm/QcomPkg/Library/SmBiosTableLib/SmBiosTable.c")
           qd = qcom_smbios.read_text().replace("\r\n", "\n")
-          if 'Type4->Strings[1] = "Qualcomm(R)";' not in qd:
-              assert 'Type4->Strings[0] = "Qualcomm";' in qd, "QcomPkg SmBiosTable.c: socket anchor missing"
-              assert 'Type4->Strings[1] = "Qualcomm";' in qd, "QcomPkg SmBiosTable.c: manufacturer anchor missing"
-              qd = qd.replace('Type4->Strings[0] = "Qualcomm";', 'Type4->Strings[0] = "SM8550";', 1)
-              qd = qd.replace('Type4->Strings[1] = "Qualcomm";', 'Type4->Strings[1] = "Qualcomm(R)";', 1)
-              qcom_smbios.write_text(qd)
+          assert 'Type4->Strings[1] = "Qualcomm";' in qd, "Unexpected Type 4 manufacturer"
+          qd = qd.replace('Type4->Strings[0] = "Qualcomm";', 'Type4->Strings[0] = "SM8550";', 1)
+          assert 'Type4->Strings[0] = "SM8550";' in qd, "Unexpected Type 4 socket"
+          qcom_smbios.write_text(qd)
           if "SHENG_SMBIOS_FAMILY" not in qd:
               fam_anchor = "  Status = GetChipIdString (ChipIdString);\n"
               assert fam_anchor in qd, "QcomPkg SmBiosTable.c: family anchor missing"
@@ -706,6 +706,9 @@ jobs:
               data = fd.read_bytes()
               stream = data.index(bytes.fromhex('5d00000001'))
               payload = lzma.LZMADecompressor(lzma.FORMAT_ALONE).decompress(data[stream:])
+              assert Path('winuefi/AcpiTables/PPTT.aml').read_bytes() in payload, fd
+              assert b'Qualcomm(R) Snapdragon(TM) 8 Gen 2\0' in payload, fd
+              assert b'Qualcomm\0' in payload, fd
               feedback = installer or 'FEEDBACK_TEST' in fd.name
               assert (b'SHNGPMU1' in payload) == feedback, fd
               assert (b'SHNG0010' in payload) == feedback, fd

@@ -38,7 +38,7 @@ def fdt_nodes(raw):
 
 def build(nodes):
     out = bytearray(struct.pack('<4sIBB6s8sI4sI', b'PPTT', 0, 2, 0, b'XIAOMI',
-                                b'SHENG855', 0x8551, b'SHNG', 1))
+                                b'SHENG855', 0x8552, b'SHNG', 2))
     def cpu(flags, parent, uid, *resources):
         offset = len(out)
         count = len(resources)
@@ -68,16 +68,24 @@ def build(nodes):
     l3 = cache(l3_node, '', 10, 0)
     package = cpu(3, 0, 3, l3)
     clusters = [cpu(2, package, i) for i in range(3)]
-    l2 = {}
+    # Windows counts cache levels below the first common ancestor as private.
+    # End each Next Level chain at the ownership boundary. All cores inherit
+    # L3 from the package and the A510 pair inherits L2 from a PPTT-only node.
+    l2 = {num(c, 'next-level-cache') for c in cpus}
+    assert len(l2) == 7 and l2_nodes[1] is l2_nodes[2]
+    assert num(l2_nodes[1], 'cache-size') == 256 * 1024
+    shared = cache(l2_nodes[1], '', 10, 0)
+    pair = cpu(0, clusters[0], 0, shared)  # No ACPI namespace UID for this pair.
     for i, (core, second) in enumerate(zip(cpus, l2_nodes)):
         assert num(second, 'cache-level') == 2
-        key = num(core, 'next-level-cache')
-        if key not in l2:
-            l2[key] = cache(second, '', 10, l3)
-        data = cache(core, 'd-', 2, l2[key])
-        code = cache(core, 'i-', 4, l2[key])
-        cpu(10, clusters[0 if i < 3 else 1 if i < 7 else 2], i, data, code)
-    assert len(l2) == 7 and l2_nodes[1] is l2_nodes[2]
+        parent = clusters[0 if i < 3 else 1 if i < 7 else 2]
+        if second is l2_nodes[1]:
+            parent, private = pair, 0
+        else:
+            private = cache(second, '', 10, 0)
+        data = cache(core, 'd-', 2, private)
+        code = cache(core, 'i-', 4, private)
+        cpu(10, parent, i, data, code)
     assert sum(num(handles[h], 'cache-size') for h in l2) == 3456 * 1024
     for kind in ('i', 'd'):
         assert sum(num(c, kind+'-cache-size') for c in cpus) == 288 * 1024
