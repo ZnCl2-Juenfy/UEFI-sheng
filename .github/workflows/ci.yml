@@ -709,6 +709,8 @@ jobs:
               assert Path('winuefi/AcpiTables/PPTT.aml').read_bytes() in payload, fd
               assert b'Qualcomm(R) Snapdragon(TM) 8 Gen 2\0' in payload, fd
               assert b'Qualcomm\0' in payload, fd
+              assert b'[SHENG-DIAG] SEC EL%u' in payload, fd
+              assert b'PreBoot=EL%u TCG2=%a (%r) END' in payload, fd
               feedback = installer or 'FEEDBACK_TEST' in fd.name
               assert (b'SHNGPMU1' in payload) == feedback, fd
               assert (b'SHNG0010' in payload) == feedback, fd
