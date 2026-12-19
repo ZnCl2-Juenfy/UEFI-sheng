@@ -36,6 +36,9 @@ jobs:
             -Iwinuefi/Include winuefi/tests/test_prime_handoff.c -o /tmp/test_prime_handoff
           /tmp/test_prime_handoff
           clang -fsanitize=address,undefined -O1 -g -Wall -Wextra -Werror \
+            -Iwinuefi/Include winuefi/tests/test_cppc_ratings.c -o /tmp/test_cppc_ratings
+          /tmp/test_cppc_ratings
+          clang -fsanitize=address,undefined -O1 -g -Wall -Wextra -Werror \
             -Iwinuefi/Include winuefi/tests/test_sheng_ddr.c -o /tmp/test_sheng_ddr
           /tmp/test_sheng_ddr
           make -C winuefi/BootShim FD_BASE=0xA7100000 FD_SIZE=0x00300000
@@ -631,7 +634,7 @@ jobs:
             pack_img "$FD_12GB" "UEFI-sheng-12gb-ddr-test.img"
             (cd out_uefi && sha256sum UEFI-sheng-12gb-ddr-test.img SILICIUM_UEFI_12GB_DDR_TEST.fd > ddr-test.sha256)
 
-            # Only this extra image reserves GPU memory. Keep the DDR test settings.
+            # Both the VRAM and CPPC tests reserve 128 MiB. Keep the DDR test settings.
             cp winuefi/Include/ShengVram.h "$(dirname "$PBM_C")/"
             { echo '#define SHENG_VRAM_TEST 1'; cat "$PBM_C.daily"; } > "$PBM_C"
             (cd uefi-src && export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu- && python3 ./build_uefi.py -d sheng -r DEBUG)
@@ -640,8 +643,8 @@ jobs:
             (cd out_uefi && sha256sum UEFI-sheng-12gb-vram-test.img SILICIUM_UEFI_12GB_VRAM_TEST.fd > vram-test.sha256)
 
             # Retain the tested DDR path while trying autonomous ARM CPPC.
-            cp /tmp/ShengCppcAml.h winuefi/Include/ShengCppc.h "$(dirname "$PBM_C")/"
-            { echo '#define SHENG_CPPC_TEST 1'; cat "$PBM_C.daily"; } > "$PBM_C"
+            cp /tmp/ShengCppcAml.h winuefi/Include/ShengCppcRatings.h winuefi/Include/ShengCppc.h "$(dirname "$PBM_C")/"
+            { echo '#define SHENG_CPPC_TEST 1'; echo '#define SHENG_VRAM_TEST 1'; cat "$PBM_C.daily"; } > "$PBM_C"
             (cd uefi-src && export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu- && python3 ./build_uefi.py -d sheng -r DEBUG)
             cp "$FD_12GB" out_uefi/SILICIUM_UEFI_12GB_CPPC_TEST.fd
             pack_img "$FD_12GB" "UEFI-sheng-12gb-cppc-test.img"
@@ -686,7 +689,7 @@ jobs:
               payload = lzma.LZMADecompressor(lzma.FORMAT_ALONE).decompress(data[stream:])
               assert (b'DDR: SMEM 603' in payload) == (installer or 'DDR_TEST' in fd.name or 'CPPC_TEST' in fd.name or 'VRAM_TEST' in fd.name), fd
               assert (b'Onboard LPDDR5 (4 ch)' in payload) == (installer or 'DDR_TEST' in fd.name or 'CPPC_TEST' in fd.name or 'VRAM_TEST' in fd.name), fd
-              assert (b'[WIN] SGVR 128 MiB reservation' in payload) == (installer or 'VRAM_TEST' in fd.name), fd
+              assert (b'[WIN] SGVR 128 MiB reservation' in payload) == (installer or 'VRAM_TEST' in fd.name or 'CPPC_TEST' in fd.name), fd
               assert (b'SHNGCPPC' in payload) == ('CPPC_TEST' in fd.name), fd
               assert (b'[WIN] Prime handoff test registration' in payload) == ('PRIME_TEST' in fd.name), fd
           PY

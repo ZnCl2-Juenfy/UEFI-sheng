@@ -6,7 +6,7 @@ import subprocess
 import sys
 from sheng_pptt import ROOT, fdt_nodes
 
-# Relocation cookies only. The boot manager allocates the backing NVS page.
+# Relocation cookies only. The boot manager allocates the reserved backing page.
 COOKIE = 0x53484E4700000000
 NULL = 'ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) }'
 
@@ -29,7 +29,7 @@ def domains(nodes):
 
 
 def source(nodes):
-    body = ['DefinitionBlock ("", "SSDT", 2, "XIAOMI", "SHNGCPPC", 2)', '{']
+    body = ['DefinitionBlock ("", "SSDT", 2, "XIAOMI", "SHNGCPPC", 3)', '{']
     for uid, domain, count, path, low, high in domains(nodes):
         def slot(index):
             address = COOKIE + 8 * uid + 4 * index
@@ -55,7 +55,15 @@ def check_packages(aml):
     # The generator only emits AML constants and fixed-size GAS buffers here.
     packages = aml.split(b'\x08_CPC\x12')
     assert len(packages) == 9
+    # Only WordConst payloads are relocated. Validate every offset against
+    # the DTB and the actual compiled AML, including repeated values.
+    ratings = []
+    starts = [i + 6 for i in range(len(aml)) if aml.startswith(b'\x08_CPC\x12', i)]
+    topology = list(domains(fdt_nodes((ROOT / 'Resources/sheng.dtb').read_bytes())))
     for cpu, pkg in enumerate(packages[1:]):
+        uid, domain, _, _, low, high = topology[cpu]
+        assert uid == cpu
+        words = {}
         assert pkg[0] >> 6 == 1  # two-byte PkgLength
         end = (pkg[0] & 15) | (pkg[1] << 4)
         assert pkg[2] == 23
@@ -69,14 +77,21 @@ def check_packages(aml):
                 pos += 21
             else:
                 assert pkg[pos] in (0, 1, 0x0a, 0x0b), (cpu, field)
+                if field in (2, 3, 4, 5, 21, 22):
+                    expected = {2: high, 3: high, 4: low, 5: low,
+                                21: (low+5)//10, 22: (high+5)//10}[field]
+                    assert pkg[pos] == 0x0b and struct.unpack_from('<H', pkg, pos+1)[0] == expected
+                    words[field] = starts[cpu] + pos + 1
                 pos += {0: 1, 1: 1, 0x0a: 2, 0x0b: 3}[pkg[pos]]
         assert pos == end
+        ratings.append((domain, low, high, words[3], words[22]))
+    return ratings
 
 
 def header(aml):
     assert aml[:4] == b'SSDT' and aml[16:24] == b'SHNGCPPC' and sum(aml) % 256 == 0
     assert len(aml) == int.from_bytes(aml[4:8], 'little') and len(aml) < 65536
-    check_packages(aml)
+    ratings = check_packages(aml)
     assert aml.count(b'_CPC') == aml.count(b'_PSD') == 8
     for counter in (0, 1):
         assert aml.count(struct.pack('<BBBBQ', 0x7f, 64, 0, 4, counter)) == 8
@@ -89,12 +104,22 @@ def header(aml):
         offsets.append(pos)
     for base in (0x90000000, 0x310000000):
         test = bytearray(aml)
+        for domain, low, high, perf_pos, mhz_pos in ratings:
+            nominal = (16704, 27072, 29568)[domain]  # test fixture only
+            assert low < nominal <= high
+            assert struct.unpack_from('<H', test, perf_pos)[0] == high
+            assert struct.unpack_from('<H', test, mhz_pos)[0] == (high+5)//10
+            struct.pack_into('<H', test, perf_pos, nominal)
+            struct.pack_into('<H', test, mhz_pos, (nominal+5)//10)
         for i, pos in enumerate(offsets):
             struct.pack_into('<Q', test, pos, base + 4*i)
         test[9] = (test[9] - sum(test)) % 256
         assert sum(test) % 256 == 0 and test.count(struct.pack('<I', COOKIE >> 32)) == 0
     rows = [', '.join(f'0x{x:02x}' for x in aml[i:i+16]) for i in range(0, len(aml), 16)]
-    return ('STATIC CONST UINT8 mShengCppcAml[] = {\n  ' + ',\n  '.join(rows) + '\n};\n'
+    rating_rows = [', '.join(map(str, row)) for row in ratings]
+    return ('STATIC CONST UINT16 mShengCppcRatings[][5] = {\n  { ' +
+            ' },\n  { '.join(rating_rows) + ' }\n};\n'
+            'STATIC CONST UINT8 mShengCppcAml[] = {\n  ' + ',\n  '.join(rows) + '\n};\n'
             'STATIC CONST UINT16 mShengCppcOffsets[] = { ' + ', '.join(map(str, offsets)) + ' };\n')
 
 
