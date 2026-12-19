@@ -35,13 +35,20 @@ ShengInstallCppc (VOID)
       return EFI_COMPROMISED_DATA;
     }
     if (Nominal[Domain] == 0) {
-      Nominal[Domain] = ShengCppcNominal ((UINT32)Domain, Row[1], Row[2]);
-      DEBUG ((DEBUG_ERROR, "[WIN] CPPC domain %u nominal/peak (100 kHz): %u/%u\n",
-              (UINT32)Domain, Nominal[Domain], (UINT32)Row[2]));
+      SHENG_CPPC_PROBE Probe;
+      Nominal[Domain] = ShengCppcNominal ((UINT32)Domain, Row[1], Row[2], &Probe);
       if (Nominal[Domain] == 0) {
         FreePool (Table);
-        return EFI_UNSUPPORTED;
+        return EFI_COMPROMISED_DATA;
       }
+      // The generated, DTB-checked AML already uses High as its static
+      // estimate. Keep it for this domain only if the early LUT is unusable.
+      if (Probe.Reason != NULL) {
+        DEBUG ((DEBUG_ERROR, "[WIN] CPPC domain %u DTB fallback: %a index=%u raw=0x%08x\n",
+                (UINT32)Domain, Probe.Reason, Probe.Index, Probe.Raw));
+      }
+      DEBUG ((DEBUG_ERROR, "[WIN] CPPC domain %u nominal/peak (100 kHz): %u/%u\n",
+              (UINT32)Domain, Nominal[Domain], (UINT32)Row[2]));
     }
     UINT16 Perf = (UINT16)Nominal[Domain];
     UINT16 MHz = (Perf + 5u) / 10u;
