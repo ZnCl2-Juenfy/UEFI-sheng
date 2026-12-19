@@ -13,12 +13,12 @@ foreach($test in 'pair','worker') {
   & "$out/$test-test.exe"
   if ($LASTEXITCODE){throw 'host test'}
 }
-$asm=& "$LLVM/llvm-objdump.exe" -d --no-show-raw-insn "$out/ShengFeedback.sys"
+$asm=& "$LLVM/llvm-objdump.exe" -d --no-show-raw-insn "$out/QcomCpuPerf.sys"
 if($LASTEXITCODE -or !($asm -match 'coff-arm64') -or @($asm -match '\bmrs\s+.*PMCCNTR_EL0').Count -ne 2 -or ($asm -match '\bmsr\s|AMCNTEN|AMEVCNTR')){throw 'unexpected ARM64 instructions'}
-if ((Get-AuthenticodeSignature -LiteralPath "$out/ShengFeedback.sys").Status -ne 'NotSigned') {throw 'expected unsigned output'}
+if ((Get-AuthenticodeSignature -LiteralPath "$out/QcomCpuPerf.sys").Status -ne 'NotSigned') {throw 'expected unsigned output'}
 'PASS ARM64 binary: unsigned, two cycle reads, no AMU counter instructions or system register writes'
 $pkg=(New-Item -ItemType Directory -Force -Path "$out/unsigned").FullName
-Copy-Item -LiteralPath "$PSScriptRoot/driver/ShengFeedback.inf","$out/ShengFeedback.sys" -Destination $pkg
+Copy-Item -LiteralPath "$PSScriptRoot/driver/QcomCpuPerf.inf","$out/QcomCpuPerf.sys" -Destination $pkg
 & "$Kits/bin/10.0.26100.0/x86/Inf2Cat.exe" "/driver:$pkg" /os:10_GE_ARM64 /uselocaltime /nocat
 if ($LASTEXITCODE){throw 'INF package'}
 'PASS ARM64 Inf2Cat /nocat. No signing or installation.'

@@ -4,7 +4,7 @@ Class=System
 ClassGuid={4d36e97d-e325-11ce-bfc1-08002be10318}
 Provider=%Provider%
 DriverVer=12/19/2026,0.1.1.0
-CatalogFile=ShengFeedback.cat
+CatalogFile=QcomCpuPerf.cat
 PnpLockdown=1
 
 [Manufacturer]
@@ -20,30 +20,30 @@ Files=13
 1=%Provider%
 
 [SourceDisksFiles]
-ShengFeedback.sys=1
+QcomCpuPerf.sys=1
 
 [Feedback.NT]
 CopyFiles=Files
 
 [Files]
-ShengFeedback.sys
+QcomCpuPerf.sys
 
 [Feedback.NT.Services]
-AddService=ShengFeedback,0x00000002,Service
+AddService=QcomCpuPerf,0x00000002,Service
 
 [Service]
 DisplayName=%Description%
 ServiceType=1
 StartType=3
 ErrorControl=1
-ServiceBinary=%13%\ShengFeedback.sys
+ServiceBinary=%13%\QcomCpuPerf.sys
 
 [Feedback.NT.Wdf]
-KmdfService=ShengFeedback,WdfConfig
+KmdfService=QcomCpuPerf,WdfConfig
 
 [WdfConfig]
 KmdfLibraryVersion=1.33
 
 [Strings]
-Provider="Sheng Lab"
-Description="Sheng CPPC sampled feedback (experimental)"
+Provider="Qualcomm"
+Description="Qualcomm SM8550 CPPC performance feedback (experimental)"

@@ -5,7 +5,7 @@
 #define FB_PTR(address) ((UINT64 *)(UINTN)(address))
 #endif
 #include "feedback.h"
-#include "ShengCppcAml.h"
+#include "QcomCpuPerfAml.h"
 STATIC EFI_STATUS ShengInstallCppc (VOID)
 {
   STATIC BOOLEAN Installed = FALSE;
@@ -18,7 +18,7 @@ STATIC EFI_STATUS ShengInstallCppc (VOID)
   if (EFI_ERROR (Status)) { return Status; }
   STATIC_ASSERT (EFI_PAGE_SIZE == FB_SIZE, "shared page size");
   STATIC_ASSERT (FB_BASE + FB_SIZE == 0xA40000000ULL, "must end before SGVR");
-  if (CalculateCheckSum8 ((UINT8 *)mShengFeedback, sizeof (mShengFeedback)) != 0) {
+  if (CalculateCheckSum8 ((UINT8 *)mQcomCpuPerf, sizeof (mQcomCpuPerf)) != 0) {
     return EFI_COMPROMISED_DATA;
   }
   Status = gBS->AllocatePages (AllocateAddress, EfiReservedMemoryType, 1, &Page);
@@ -34,7 +34,7 @@ STATIC EFI_STATUS ShengInstallCppc (VOID)
   Header[2] = FB_STRIDE;
   Header[3] = FB_COUNT;
   WriteBackInvalidateDataCacheRange (Header, FB_SIZE);
-  Status = Tables->InstallAcpiTable (Tables, (VOID *)mShengFeedback, sizeof (mShengFeedback), &Key);
+  Status = Tables->InstallAcpiTable (Tables, (VOID *)mQcomCpuPerf, sizeof (mQcomCpuPerf), &Key);
   if (EFI_ERROR (Status)) {
     gBS->FreePages (Page, 1);
   } else {

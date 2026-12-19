@@ -38,7 +38,7 @@ for uid, domain, count, path, low, high in cpus:
     lines += [f'  External ({path}, DeviceObj)', f'  Scope ({path}) {{',
               f'    Name (_PSD, Package () {{ Package () {{ 5, 0, {domain}, 0xFE, {count} }} }})',
               '    Name (_CPC, Package (23) {', '      ' + ',\n      '.join(map(str,fields)), '    })','  }']
-asl=out/'ShengFeedback.asl'
+asl=out/'QcomCpuPerf.asl'
 asl.write_text('\n'.join(lines+['}','']),encoding='ascii')
 subprocess.run([sys.argv[2],'-we','-p',str(asl.with_suffix('')),str(asl)],check=True)
 aml=asl.with_suffix('.aml').read_bytes()
@@ -68,5 +68,5 @@ for (uid,domain,count,path,low,high), data in zip(cpus,packages):
             pos+=1+n
     assert pos==end
 rows=[', '.join(f'0x{x:02x}' for x in aml[i:i+16]) for i in range(0,len(aml),16)]
-(out/'ShengCppcAml.h').write_text('STATIC CONST UINT8 mShengFeedback[] = {\n  '+',\n  '.join(rows)+'\n};\n',encoding='ascii')
+(out/'QcomCpuPerfAml.h').write_text('STATIC CONST UINT8 mQcomCpuPerf[] = {\n  '+',\n  '.join(rows)+'\n};\n',encoding='ascii')
 print('PASS AML: 8 CPUs, 23 fields each, 32 distinct slots, zero FFH, one bounded noncached page')
