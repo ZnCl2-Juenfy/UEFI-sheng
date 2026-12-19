@@ -27,6 +27,14 @@ jobs:
         run: |
           python3 winuefi/scripts/sheng_pptt.py
           python3 winuefi/scripts/sheng_cppc.py /tmp
+          if [[ "$GITHUB_REPOSITORY" == */UEFI-sheng && "${SHENG_SGVR_INSTALLER:-0}" != 1 ]]; then
+            python3 -B winuefi/Feedback/firmware/generate.py winuefi iasl
+            for test in pair worker; do
+              clang -fsanitize=address,undefined -O1 -g -Wall -Wextra -Werror \
+                -Iwinuefi/Feedback -Iwinuefi/Feedback/out "winuefi/Feedback/tests/$test.c" -o "/tmp/test_$test"
+              "/tmp/test_$test"
+            done
+          fi
           iasl -p winuefi/AcpiTables/SSDT_Sheng winuefi/AcpiTables/SSDT_Sheng.asl
           ls -lh winuefi/AcpiTables/*.aml
           clang -fsanitize=address,undefined -O1 -g -Wall -Wextra -Werror \
@@ -649,6 +657,14 @@ jobs:
             cp "$FD_12GB" out_uefi/SILICIUM_UEFI_12GB_CPPC_TEST.fd
             pack_img "$FD_12GB" "UEFI-sheng-12gb-cppc-test.img"
             (cd out_uefi && sha256sum UEFI-sheng-12gb-cppc-test.img SILICIUM_UEFI_12GB_CPPC_TEST.fd > cppc-test.sha256)
+
+            # Independent 12 GiB trial with a reserved feedback page in place of AMU.
+            cp winuefi/Feedback/out/ShengCppcAml.h winuefi/Feedback/firmware/ShengCppc.h winuefi/Feedback/feedback.h "$(dirname "$PBM_C")/"
+            { echo '#define SHENG_CPPC_TEST 1'; echo '#define SHENG_VRAM_TEST 1'; cat "$PBM_C.daily"; } > "$PBM_C"
+            (cd uefi-src && export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu- && python3 ./build_uefi.py -d sheng -r DEBUG)
+            cp "$FD_12GB" out_uefi/SILICIUM_UEFI_12GB_FEEDBACK_TEST.fd
+            pack_img "$FD_12GB" "UEFI-sheng-12gb-feedback-test.img"
+            (cd out_uefi && sha256sum UEFI-sheng-12gb-feedback-test.img SILICIUM_UEFI_12GB_FEEDBACK_TEST.fd > feedback-test.sha256)
             cp "$PBM_C.daily" "$PBM_C"
             python3 winuefi/scripts/enable_ddr_test.py uefi-src --restore
           fi
@@ -687,9 +703,14 @@ jobs:
               data = fd.read_bytes()
               stream = data.index(bytes.fromhex('5d00000001'))
               payload = lzma.LZMADecompressor(lzma.FORMAT_ALONE).decompress(data[stream:])
-              assert (b'DDR: SMEM 603' in payload) == (installer or 'DDR_TEST' in fd.name or 'CPPC_TEST' in fd.name or 'VRAM_TEST' in fd.name), fd
-              assert (b'Onboard LPDDR5 (4 ch)' in payload) == (installer or 'DDR_TEST' in fd.name or 'CPPC_TEST' in fd.name or 'VRAM_TEST' in fd.name), fd
-              assert (b'[WIN] SGVR 128 MiB reservation' in payload) == (installer or 'VRAM_TEST' in fd.name or 'CPPC_TEST' in fd.name), fd
+              feedback = 'FEEDBACK_TEST' in fd.name
+              assert (b'SHNGPMU1' in payload) == feedback, fd
+              assert (b'SHNG0010' in payload) == feedback, fd
+              if feedback:
+                  assert Path('winuefi/Feedback/out/ShengFeedback.aml').read_bytes() in payload, fd
+              assert (b'DDR: SMEM 603' in payload) == (installer or feedback or 'DDR_TEST' in fd.name or 'CPPC_TEST' in fd.name or 'VRAM_TEST' in fd.name), fd
+              assert (b'Onboard LPDDR5 (4 ch)' in payload) == (installer or feedback or 'DDR_TEST' in fd.name or 'CPPC_TEST' in fd.name or 'VRAM_TEST' in fd.name), fd
+              assert (b'[WIN] SGVR 128 MiB reservation' in payload) == (installer or feedback or 'VRAM_TEST' in fd.name or 'CPPC_TEST' in fd.name), fd
               assert (b'SHNGCPPC' in payload) == ('CPPC_TEST' in fd.name), fd
               assert (b'[WIN] Prime handoff test registration' in payload) == ('PRIME_TEST' in fd.name), fd
           PY
