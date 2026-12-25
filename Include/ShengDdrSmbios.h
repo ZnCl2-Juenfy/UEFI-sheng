@@ -10,8 +10,14 @@ STATIC UINT8 mShengChannelCount;
 // Some inventory tools only display the Type 17 locator. Keep the physical
 // package and Type 37 links intact, and only label confirmed configurations.
 STATIC CHAR8 *
-ShengDdrLocator (VOID)
+ShengDdrLocator (CONST SMBIOS_TABLE_TYPE17 *Ram)
 {
+  // Also expose the validated transfer rate to row-only inventory views.
+  // Do not label the plan ceiling as a live frequency.
+  if (mShengChannelCount == 4 && Ram->Speed == 8448 &&
+      Ram->ConfiguredMemoryClockSpeed == Ram->Speed) {
+    return "Onboard LPDDR5 (4 ch) 64-bit, 8448 MT/s";
+  }
   return mShengChannelCount == 4 ? "Onboard LPDDR5 (4 ch)" : "Onboard LPDDR5";
 }
 
@@ -20,7 +26,7 @@ ShengDdrLocator (VOID)
 STATIC VOID
 ShengRegisterChannels (UINT16 DeviceHandle)
 {
-  if (DeviceHandle >= 0xfffe || mShengChannelCount != 4) { return; }
+  if (DeviceHandle >= 0xff00 || mShengChannelCount != 4) { return; }
   for (UINT8 Index = 0; Index < mShengChannelCount; ++Index) {
     SMBIOS_TABLE_TYPE37 Channel = {0};
     Channel.Hdr.Type = SMBIOS_TYPE_MEMORY_CHANNEL;
@@ -64,6 +70,22 @@ ShengTryDdrRate (SMBIOS_TABLE_TYPE17 *Ram, CONST SHENG_DDR_INFO *Info)
 }
 
 STATIC VOID
+ShengTryDdrRanks (SMBIOS_TABLE_TYPE17 *Ram, CONST SHENG_DDR_INFO *Info)
+{
+  // The board has one soldered memory device. Use the SMEM rank sizes only
+  // if they account for the full Type 17 capacity. Never add unchecked sizes.
+  // Preserve the platform's rank and any flags in the Attributes byte.
+  if ((Ram->Attributes & 0x1FU) != 0 || Ram->Size == 0 || Ram->Size >= 0x7FFFU ||
+      Ram->VolatileSize != ((UINT64)Ram->Size << 20) ||
+      Info->Rank0Bytes == 0 || Info->Rank0Bytes > Ram->VolatileSize ||
+      (Info->Rank0Bytes & 0xFFFFFU) != 0 ||
+      Info->Rank1Bytes != Ram->VolatileSize - Info->Rank0Bytes) {
+    return;
+  }
+  Ram->Attributes |= (UINT8)(Info->Rank1Bytes == 0 ? 1 : 2);
+}
+
+STATIC VOID
 ShengApplyDdrSnapshot (SMBIOS_TABLE_TYPE17 *Ram, CONST SHENG_DDR_INFO *Info)
 {
   mShengChannelCount = 0;
@@ -81,6 +103,7 @@ ShengApplyDdrSnapshot (SMBIOS_TABLE_TYPE17 *Ram, CONST SHENG_DDR_INFO *Info)
                (UINT32)Info->Mr5, (UINT32)Info->Type, (UINT32)Info->Channels, (UINT32)Info->Count);
   if ((Info->Type == 8 || Info->Type == 9) && Info->Channels == 4) {
     mShengChannelCount = Info->Channels;
+    ShengTryDdrRanks (Ram, Info);
   }
   ShengTryDdrRate (Ram, Info);
   AsciiSPrint (mShengDdrPlan, sizeof (mShengDdrPlan),

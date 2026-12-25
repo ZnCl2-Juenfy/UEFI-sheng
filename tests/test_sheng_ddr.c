@@ -12,16 +12,19 @@ typedef char CHAR8;
 typedef uint8_t BOOLEAN, UINT8;
 typedef uint16_t UINT16;
 typedef uint32_t UINT32;
+typedef uint64_t UINT64;
 static UINT16 ReadUnaligned16(const UINT16 *p) { UINT16 v; memcpy(&v,p,2); return v; }
 static UINT32 ReadUnaligned32(const UINT32 *p) { UINT32 v; memcpy(&v,p,4); return v; }
+static UINT64 ReadUnaligned64(const UINT64 *p) { UINT64 v; memcpy(&v,p,8); return v; }
 #define SHENG_DDR_CAPTURE 1
 #define SHENG_DDR_HOST 1
 #define VOID void
 #define AsciiSPrint snprintf
 typedef struct {
-    UINT8 Manufacturer;
-    UINT16 Speed, ConfiguredMemoryClockSpeed;
+    UINT8 Manufacturer, Attributes;
+    UINT16 Size, Speed, ConfiguredMemoryClockSpeed;
     UINT32 ExtendedSpeed, ExtendedConfiguredMemorySpeed;
+    UINT64 VolatileSize;
 } SMBIOS_TABLE_TYPE17;
 static struct { CHAR8 *Strings[4]; } mSmBiosType17;
 #pragma pack(push, 1)
@@ -42,12 +45,13 @@ static void RegisterTable(EFI_SMBIOS_TABLE_HEADER *hdr, char **strings, UINT16 *
     channels++;
 }
 #include "ShengDdrSmbios.h"
-_Static_assert(sizeof(SHENG_DDR_INFO)==24, "HOB data must be aligned");
+_Static_assert(sizeof(SHENG_DDR_INFO)==40, "HOB data must be aligned");
 
 // Cached allocations include cacheline padding, excluded from the item size.
 static size_t allocation(int cached) { return cached ? 544 : 536; }
 
 static UINT8 smem[SHENG_SMEM_SIZE];
+static void w64(UINT8 *p, UINT64 x) { memcpy(p,&x,8); }
 static void w32(UINT8 *p, UINT32 x) { memcpy(p,&x,4); }
 static void w16(UINT8 *p, UINT16 x) { memcpy(p,&x,2); }
 static UINT8 *make_item(int cached) {
@@ -77,6 +81,48 @@ static void check_vendor(SHENG_DDR_INFO info, const char *expected) {
         assert(!ram.Manufacturer && !mSmBiosType17.Strings[2]);
     }
 }
+static void check_ranks(int cached) {
+    const UINT64 gib=UINT64_C(1)<<30;
+    UINT8 *d=make_item(cached);
+    for (unsigned size=8; size<=16; size+=4) {
+        UINT64 total=size*gib;
+        for (unsigned ranks=1; ranks<=2; ranks++) {
+            UINT64 second=ranks==2 ? 4*gib : 0;
+            // Use the independent AArch64 v7 layout, not the parser constants.
+            w64(d+224,total-second);
+            w64(d+232,second);
+            d[1]=size==12 ? 8 : 9;
+            SHENG_DDR_INFO info=ShengReadDdr(smem);
+            assert(info.Rank0Bytes==total-second && info.Rank1Bytes==second);
+            SMBIOS_TABLE_TYPE17 ram={.Size=(UINT16)(size*1024),.VolatileSize=total,.Attributes=0x60};
+            ShengApplyDdrSnapshot(&ram,&info);
+            assert(ram.Attributes==(0x60|ranks));
+        }
+    }
+    for (unsigned i=0; i<14; i++) {
+        SHENG_DDR_INFO bad=ShengReadDdr(smem);
+        SMBIOS_TABLE_TYPE17 ram={.Size=16384,.VolatileSize=16*gib};
+        switch (i) {
+            case 0: bad.Bytes--; break;
+            case 1: bad.Type=7; break;
+            case 2: bad.Channels=2; break;
+            case 3: bad.Rank0Bytes=0; bad.Rank1Bytes=16*gib; break;
+            case 4: bad.Rank0Bytes=UINT64_MAX; bad.Rank1Bytes=16*gib+1; break;
+            case 5: bad.Rank1Bytes=UINT64_MAX; break;
+            case 6: bad.Rank1Bytes=0; break;
+            case 7: bad.Rank0Bytes--; bad.Rank1Bytes++; break;
+            case 8: ram.VolatileSize=0; break;
+            case 9: ram.Size=8192; break;
+            case 10: ram.Size=0x7fff; break;
+            case 11: ram.Attributes=1; break;
+            case 12: ram.Attributes=0x10; break;
+            case 13: ram.VolatileSize=UINT64_MAX; break;
+        }
+        UINT8 original=ram.Attributes;
+        ShengApplyDdrSnapshot(&ram,&bad);
+        assert(ram.Attributes==original);
+    }
+}
 static void check_taskmgr_plan(int cached) {
     // Synthetic interior entries, with the exact limits and counts from sheng.
     UINT8 *d=make_item(cached);
@@ -87,12 +133,16 @@ static void check_taskmgr_plan(int cached) {
     SMBIOS_TABLE_TYPE17 ram={0};
     ShengApplyDdrSnapshot(&ram,&info);
     channels=0;
+    ShengRegisterChannels(0xff00);
     ShengRegisterChannels(0xfffe);
     ShengRegisterChannels(0xffff);
     assert(channels==0);
     ShengRegisterChannels(0x1234);
     assert(channels==4);
-    assert(!strcmp(ShengDdrLocator(),"Onboard LPDDR5 (4 ch)"));
+    assert(!strcmp(ShengDdrLocator(&ram),"Onboard LPDDR5 (4 ch) 64-bit, 8448 MT/s"));
+    SMBIOS_TABLE_TYPE17 mismatch=ram;
+    mismatch.ConfiguredMemoryClockSpeed=4224;
+    assert(!strcmp(ShengDdrLocator(&mismatch),"Onboard LPDDR5 (4 ch)"));
     assert(ram.Speed==8448 && ram.ConfiguredMemoryClockSpeed==8448 && ram.Manufacturer==3);
     assert(!strcmp(mShengDdrRate,"DDR: Type 17 plan estimate 8448 MT/s"));
     ram=(SMBIOS_TABLE_TYPE17){.Speed=6400};
@@ -120,7 +170,7 @@ static void check_taskmgr_plan(int cached) {
         channels=0;
         ShengRegisterChannels(0x1234);
         assert(channels==(i<3 ? 0 : 4));
-        assert(!strcmp(ShengDdrLocator(),i<3 ? "Onboard LPDDR5" : "Onboard LPDDR5 (4 ch)"));
+        assert(!strcmp(ShengDdrLocator(&ram),i<3 ? "Onboard LPDDR5" : "Onboard LPDDR5 (4 ch)"));
         assert(!ram.Speed && !ram.ConfiguredMemoryClockSpeed);
     }
 }
@@ -175,5 +225,6 @@ int main(void) {
     w32(legacy+4,0xfffffff0); assert(!ShengSmemFindItem(smem,402,&p,&n));
     assert(!ShengDdrVendor(0) && !strcmp(ShengDdrVendor(1),"Samsung") && !strcmp(ShengDdrVendor(255),"Micron"));
     check_taskmgr_plan(0); check_taskmgr_plan(1);
-    puts("SMEM RAM, DDR and Type 17 rate fixtures passed");
+    check_ranks(0); check_ranks(1);
+    puts("SMEM RAM, DDR and Type 17 rate/rank fixtures passed");
 }

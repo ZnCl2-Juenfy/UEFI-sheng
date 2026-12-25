@@ -1,5 +1,106 @@
 // SPDX-License-Identifier: MIT
 // Included after the generic and Qualcomm SMBIOS helpers have run.
+#include "ShengIdentity.h"
+
+// A missing field must not terminate the string pack before a later field.
+STATIC UINT8
+ShengAppendField (CHAR8 **Pack, UINT8 *Count, CHAR8 *Text)
+{
+  if (Text == NULL || Text[0] == '\0' ||
+      AsciiStrnLenS (Text, SHENG_IDENTITY_CAPACITY) == SHENG_IDENTITY_CAPACITY) {
+    return 0;
+  }
+  Pack[*Count] = Text;
+  ++*Count;
+  Pack[*Count] = NULL;
+  return *Count;
+}
+
+STATIC VOID
+ShengRegisterEnclosure (SHENG_IDENTITY *Id)
+{
+  SMBIOS_TABLE_TYPE2 *Board = &mSmBiosType2.Table;
+  SMBIOS_TABLE_TYPE3 *Case = &mSmBiosType3.Table;
+  EFI_SMBIOS_HANDLE Handle = SMBIOS_HANDLE_INVALID;
+  CHAR8 *Strings[6] = {mSmBiosType3.Strings[0], NULL};
+  UINT8 Count = 1;
+  Case->Version = ShengAppendField (Strings, &Count, Id->ChassisVersion);
+  Case->SerialNumber = ShengAppendField (Strings, &Count, Id->ChassisSerial);
+  Case->AssetTag = ShengAppendField (Strings, &Count, Id->ChassisAsset);
+  // SMBIOS 3.8: the SKU index immediately follows the variable-length array.
+  Case->ContainedElementCount = 0;
+  Case->ContainedElementRecordLength = 0;
+  Case->Hdr.Length = OFFSET_OF (SMBIOS_TABLE_TYPE3, ContainedElements) + 1;
+  ((UINT8 *)Case)[Case->Hdr.Length - 1] = ShengAppendField (Strings, &Count, Id->ChassisSku);
+  RegisterTable ((EFI_SMBIOS_TABLE_HEADER *)Case, Strings, &Handle);
+
+  Board->ChassisHandle = Handle;
+  Board->NumberOfContainedObjectHandles = 0;
+  Board->Hdr.Length = OFFSET_OF (SMBIOS_TABLE_TYPE2, ContainedObjectHandles);
+  Count = 2;
+  Board->LocationInChassis = ShengAppendField (mSmBiosType2.Strings, &Count, "Mainboard");
+  Board->Version = ShengAppendField (mSmBiosType2.Strings, &Count, Id->BoardVersion);
+  Board->SerialNumber = ShengAppendField (mSmBiosType2.Strings, &Count, Id->BoardSerial);
+  Board->AssetTag = ShengAppendField (mSmBiosType2.Strings, &Count, Id->BoardAsset);
+  RegisterTable ((EFI_SMBIOS_TABLE_HEADER *)Board, mSmBiosType2.Strings, NULL);
+}
+
+STATIC VOID
+ShengRegisterSystem (VOID)
+{
+  SHENG_IDENTITY Empty = {0};
+  SHENG_IDENTITY *Id = &Empty;
+#if defined(SHENG_DDR_TEST)
+  EFI_GUID Guid = SHENG_IDENTITY_GUID;
+  VOID *Hob = GetFirstGuidHob (&Guid);
+  if (Hob != NULL && GET_GUID_HOB_DATA_SIZE (Hob) == sizeof (*Id)) {
+    Id = GET_GUID_HOB_DATA (Hob);
+  }
+#endif
+  // Use a local string array so the Qualcomm cleanup still owns slot 5.
+  CHAR8 *Strings[7] = {mSmBiosType1.Strings[0], mSmBiosType1.Strings[1],
+    mSmBiosType1.Strings[2], mSmBiosType1.Strings[4], mSmBiosType1.Strings[5], NULL};
+  UINT8 Count = 5;
+  mSmBiosType1.Table.SKUNumber = 4;
+  mSmBiosType1.Table.Family = 5;
+  mSmBiosType1.Table.SerialNumber = ShengAppendField (Strings, &Count, Id->SystemSerial);
+  RegisterTable ((EFI_SMBIOS_TABLE_HEADER *)&mSmBiosType1.Table, Strings, NULL);
+  ShengRegisterEnclosure (Id);
+}
+
+STATIC VOID
+ShengRegisterOnboard (UINT8 Type, CHAR8 *Name)
+{
+  CHAR8 *Strings[] = {Name, NULL};
+  SMBIOS_TABLE_TYPE41 Device = {0};
+  Device.Hdr.Type = SMBIOS_TYPE_ONBOARD_DEVICES_EXTENDED_INFORMATION;
+  Device.Hdr.Length = sizeof (Device);
+  Device.ReferenceDesignation = 1;
+  Device.DeviceType = BIT7 | Type;
+  Device.DeviceTypeInstance = 1;
+  // These SoC devices have no PCI segment, bus or device/function address.
+  Device.SegmentGroupNum = 0xFFFF;
+  Device.BusNum = 0xFF;
+  Device.DevFuncNum = 0xFF;
+  RegisterTable ((EFI_SMBIOS_TABLE_HEADER *)&Device, Strings, NULL);
+}
+
+STATIC VOID
+ShengRegisterPeripherals (VOID)
+{
+  CHAR8 *Strings[] = {"USB Type-C", NULL};
+  SMBIOS_TABLE_TYPE8 Port = {0};
+  Port.Hdr.Type = SMBIOS_TYPE_PORT_CONNECTOR_INFORMATION;
+  Port.Hdr.Length = sizeof (Port);
+  Port.ExternalReferenceDesignator = 1;
+  Port.ExternalConnectorType = PortConnectorTypeUsbTypeC;
+  Port.PortType = PortTypeUsb;
+  RegisterTable ((EFI_SMBIOS_TABLE_HEADER *)&Port, Strings, NULL);
+  ShengRegisterOnboard (OnBoardDeviceExtendedTypeVideo, "Qualcomm Adreno 740");
+  ShengRegisterOnboard (OnBoardDeviceExtendedTypeSound, "Qualcomm Aqstic");
+  ShengRegisterOnboard (0x10, "Qualcomm UFS Host Controller");
+}
+
 STATIC VOID
 ShengCacheSize (SMBIOS_TABLE_TYPE7 *Cache, UINT16 KiB)
 {
@@ -12,20 +113,6 @@ ShengCacheSize (SMBIOS_TABLE_TYPE7 *Cache, UINT16 KiB)
 STATIC VOID
 ShengUpdateHardwareInfo (VOID)
 {
-  // Leave unprovisioned serial, board revision and asset strings unreferenced.
-  // The platform library owns the family string in slot 5 until cleanup.
-  mSmBiosType1.Table.SerialNumber = 0;
-  mSmBiosType2.Table.Version = 0;
-  mSmBiosType2.Table.SerialNumber = 0;
-  mSmBiosType2.Table.AssetTag = 0;
-  mSmBiosType2.Table.LocationInChassis = 3;
-  mSmBiosType2.Strings[2] = "Mainboard";
-  mSmBiosType2.Strings[3] = NULL;
-  mSmBiosType3.Table.Version = 0;
-  mSmBiosType3.Table.SerialNumber = 0;
-  mSmBiosType3.Table.AssetTag = 0;
-  mSmBiosType3.Strings[1] = NULL;
-
   SMBIOS_TABLE_TYPE4 *Cpu = &mSmBiosType4.Table;
   Cpu->SerialNumber = 0;
   Cpu->AssetTag = 0;
@@ -35,6 +122,9 @@ ShengUpdateHardwareInfo (VOID)
   mSmBiosType4.Strings[4] = "Soldered SoC";
   mSmBiosType4.Strings[5] = NULL;
   Cpu->ProcessorFamily2 = ProcessorFamilyARMv9;
+  Cpu->CoreCount2 = Cpu->CoreCount;
+  Cpu->EnabledCoreCount2 = Cpu->EnabledCoreCount;
+  Cpu->ThreadCount2 = Cpu->ThreadCount;
   Cpu->ProcessorUpgrade = ProcessorUpgradeNone;
   // ProcessorId is MIDR, not SMCCC_ARCH_SOC_ID. AArch64, multicore, XN, DVFS.
   Cpu->ProcessorCharacteristics = BIT2 | BIT3 | BIT5 | BIT7;
@@ -75,7 +165,7 @@ ShengUpdateHardwareInfo (VOID)
   mSmBiosType16.Table.NumberOfMemoryDevices = 1;
   Ram->FormFactor = MemoryFormFactorChip;
   Ram->DeviceSet = 0;
-  mSmBiosType17.Strings[0] = ShengDdrLocator ();
+  mSmBiosType17.Strings[0] = ShengDdrLocator (Ram);
 #else
   Ram->FormFactor = MemoryFormFactorRowOfChips;
 #endif
@@ -108,7 +198,7 @@ ShengRegisterOemStrings (VOID)
     mShengDdrRows,
     mShengDdrRate,
 #endif
-    "Panel: 3048 x 2032, dual DSI",
+    "Panel: Xiaomi Pad 6S Pro 12.4, 3048 x 2032, dual DSI",
     "Storage interface: UFS",
     "Wireless: Qualcomm WCN7850",
     NULL

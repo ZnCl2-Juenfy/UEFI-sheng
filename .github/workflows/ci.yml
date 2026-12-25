@@ -52,6 +52,9 @@ jobs:
           clang -fsanitize=address,undefined -O1 -g -Wall -Wextra -Werror \
             -Iwinuefi/Include winuefi/tests/test_sheng_ddr.c -o /tmp/test_sheng_ddr
           /tmp/test_sheng_ddr
+          clang -fsanitize=address,undefined -O1 -g -Wall -Wextra -Werror \
+            -Iwinuefi/Include winuefi/tests/test_sheng_identity.c -o /tmp/test_sheng_identity
+          /tmp/test_sheng_identity
           make -C winuefi/BootShim FD_BASE=0xA7100000 FD_SIZE=0x00300000
           ls -lh winuefi/BootShim/BootShim.Dualboot.bin
 
@@ -62,6 +65,11 @@ jobs:
 
       - name: Patch uefi-sheng for pure Windows 11 ARM64 + Sheng ACPI tables
         run: |
+          clang -fsanitize=address,undefined -O1 -g -Wall -Wextra -Werror \
+            -Iwinuefi/Include -Iuefi-src/Mu_Basecore/MdePkg/Include \
+            -Iuefi-src/Silicon/Silicium/SiliciumPkg/Include/Library \
+            winuefi/tests/test_sheng_smbios.c -o /tmp/test_sheng_smbios
+          /tmp/test_sheng_smbios
           python3 - << 'PY'
           from pathlib import Path
           import re
@@ -192,12 +200,23 @@ jobs:
           smbios_dxe = Path("uefi-src/Silicon/Silicium/SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTable.c")
           sd = smbios_dxe.read_text().replace("\r\n", "\n")
           shutil.copy2("winuefi/Include/ShengHardwareInfo.h", smbios_dxe.parent / "ShengHardwareInfo.h")
+          shutil.copy2("winuefi/Include/ShengIdentity.h", smbios_dxe.parent / "ShengIdentity.h")
           if '#include "ShengHardwareInfo.h"' not in sd:
-              entry = 'EFI_STATUS\nEFIAPI\nSmBiosTableDriverEntry ('
+              entry = 'VOID\nRegisterSmBiosTables ()'
               register = '  RegisterSmBiosTables ();'
               assert sd.count(entry) == sd.count(register) == 1, 'Unexpected SMBIOS driver layout'
+              originals = ''.join(
+                  f'  RegisterTable ((EFI_SMBIOS_TABLE_HEADER *)&mSmBiosType{n}.Table, mSmBiosType{n}.Strings, NULL);\n'
+                  for n in (1, 2, 3))
+              assert sd.count(originals) == 1, 'Unexpected enclosure registration'
+              sd = sd.replace(originals, '  ShengRegisterSystem ();\n')
+              sd = sd.replace('  EFI_SMBIOS_HANDLE MemoryArrayHandle;',
+                              '  EFI_SMBIOS_HANDLE MemoryArrayHandle = SMBIOS_HANDLE_INVALID;')
+              guard = '  // Update Memory Array Handle'
+              assert sd.count(guard) == 1
+              sd = sd.replace(guard, '  if (MemoryArrayHandle >= SMBIOS_HANDLE_RESERVED_BEGIN) { return; }\n' + guard)
               sd = sd.replace(entry, '#include "ShengHardwareInfo.h"\n\n' + entry)
-              sd = sd.replace(register, '  ShengUpdateHardwareInfo ();\n' + register + '\n  ShengRegisterOemStrings ();')
+              sd = sd.replace(register, '  ShengUpdateHardwareInfo ();\n' + register + '\n  ShengRegisterPeripherals ();\n  ShengRegisterOemStrings ();')
               smbios_dxe.write_text(sd)
           qcom_smbios = Path("uefi-src/Silicon/Qualcomm/QcomPkg/Library/SmBiosTableLib/SmBiosTable.c")
           qd = qcom_smbios.read_text().replace("\r\n", "\n")
@@ -240,11 +259,6 @@ jobs:
               tdef.write_text(td)
           if "MemoryErrorCorrection = MemoryErrorCorrectionUnknown" in td:
               td = td.replace("MemoryErrorCorrection = MemoryErrorCorrectionUnknown", "MemoryErrorCorrection = MemoryErrorCorrectionNone", 1)
-              tdef.write_text(td)
-          if ".ChassisHandle      = 3," not in td:
-              o2c = "    .LocationInChassis = 6,\n"
-              assert o2c in td, "TableDefinitions.h: Type2 chassis anchor missing"
-              td = td.replace(o2c, o2c + "    .ChassisHandle      = 3, /* sheng: points to Type3 */\n", 1)
               tdef.write_text(td)
 
           # 5. Map SM8550 UFSHCI MMIO + GCC + PCIe0 PARF/PHY + PCIe0 ECAM/MEM and carve out RSRV3 + cap unvalidated 5th GiB in MemoryMapLib.c!
@@ -709,6 +723,8 @@ jobs:
               assert Path('winuefi/AcpiTables/PPTT.aml').read_bytes() in payload, fd
               assert b'Qualcomm(R) Snapdragon(TM) 8 Gen 2\0' in payload, fd
               assert b'Qualcomm\0' in payload, fd
+              for label in (b'Qualcomm Adreno 740\0', b'Qualcomm Aqstic\0', b'Qualcomm UFS Host Controller\0', b'USB Type-C\0'):
+                  assert label in payload, (fd, label)
               feedback = installer or 'FEEDBACK_TEST' in fd.name
               assert (b'SHNGPMU1' in payload) == feedback, fd
               assert (b'SHNG0010' in payload) == feedback, fd

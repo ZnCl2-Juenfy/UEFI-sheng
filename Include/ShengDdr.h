@@ -11,6 +11,8 @@
 #define SHENG_DDR_PLAN_OFFSET    72U
 #define SHENG_DDR_COUNT_OFFSET  184U
 #define SHENG_DDR_CH_OFFSET     208U
+#define SHENG_DDR_RANK0_OFFSET  224U
+#define SHENG_DDR_RANK1_OFFSET  232U
 
 typedef struct {
   UINT32 Bytes;
@@ -25,6 +27,8 @@ typedef struct {
   UINT8  Zero;
   UINT8  OutOfRange;
   UINT8  Flags;
+  UINT64 Rank0Bytes;
+  UINT64 Rank1Bytes;
 } SHENG_DDR_INFO;
 
 #define SHENG_DDR_PAST_COUNT  1U
@@ -46,6 +50,9 @@ ShengReadDdr (CONST UINT8 *Smem)
   Info.Type = Data[1];
   Info.Channels = Data[SHENG_DDR_CH_OFFSET];
   Info.Count = Data[SHENG_DDR_COUNT_OFFSET];
+  // DDR_REGIONS_ENTRY includes byte counts separately from physical addresses.
+  Info.Rank0Bytes = ReadUnaligned64 ((CONST UINT64 *)(Data + SHENG_DDR_RANK0_OFFSET));
+  Info.Rank1Bytes = ReadUnaligned64 ((CONST UINT64 *)(Data + SHENG_DDR_RANK1_OFFSET));
 
   // As in Linux drivers/soc/qcom/smem_dramc.c, inspect all 14 v7 slots.
   // num_ddr_freqs is metadata. A sparse plan can have entries beyond it.
